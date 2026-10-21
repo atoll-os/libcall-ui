@@ -153,11 +153,10 @@ on_object_manager_installed_mute_mic (WpObjectManager *obj_mgr, gpointer data)
         "Audio/Source", NULL);
     wp_object_manager_add_interest_full (node_mgr, source_interest);
 
-    g_signal_connect_object (node_mgr,
-                             "installed",
-                             G_CALLBACK (on_node_manager_installed_mute_mic),
-                             ctx,
-                             G_CONNECT_DEFAULT);
+    g_signal_connect (node_mgr,
+                      "installed",
+                      G_CALLBACK (on_node_manager_installed_mute_mic),
+                      ctx);
     wp_core_install_object_manager (ctx->wp_core, node_mgr);
     wp_object_manager_request_object_features (node_mgr, WP_TYPE_NODE,
                                                WP_OBJECT_FEATURES_ALL);
@@ -214,11 +213,10 @@ set_speaker_node_as_default (CuiWpOpContext *ctx, WpPipewireObject *device)
       "Audio/Sink", NULL);
   wp_object_manager_add_interest_full (node_mgr, source_interest);
 
-  g_signal_connect_object (node_mgr,
-                           "installed",
-                           G_CALLBACK (on_node_manager_installed_switch_to_speaker),
-                           ctx,
-                           G_CONNECT_DEFAULT);
+  g_signal_connect (node_mgr,
+                    "installed",
+                    G_CALLBACK (on_node_manager_installed_switch_to_speaker),
+                    ctx);
   wp_core_install_object_manager (ctx->wp_core, node_mgr);
   wp_object_manager_request_object_features (node_mgr, WP_TYPE_NODE,
                                              WP_OBJECT_FEATURES_ALL);
@@ -337,11 +335,10 @@ cui_audio_handler_wireplumber_mute_mic (CuiAudioHandler *self,
   ctx->wp_core = priv->wp_core;
   ctx->want = want_mute;
 
-  g_signal_connect_object (obj_mgr,
-                           "installed",
-                           G_CALLBACK (on_object_manager_installed_mute_mic),
-                           ctx,
-                           G_CONNECT_DEFAULT);
+  g_signal_connect (obj_mgr,
+                    "installed",
+                    G_CALLBACK (on_object_manager_installed_mute_mic),
+                    ctx);
   wp_core_install_object_manager (priv->wp_core, obj_mgr);
 }
 
@@ -364,11 +361,10 @@ cui_audio_handler_wireplumber_enable_speaker (CuiAudioHandler *self,
   ctx->wp_core = priv->wp_core;
   ctx->want = want_speaker;
 
-  g_signal_connect_object (obj_mgr,
-                           "installed",
-                           G_CALLBACK (on_object_manager_installed_enable_speaker),
-                           ctx,
-                           G_CONNECT_DEFAULT);
+  g_signal_connect (obj_mgr,
+                    "installed",
+                    G_CALLBACK (on_object_manager_installed_enable_speaker),
+                    ctx);
   wp_core_install_object_manager (priv->wp_core, obj_mgr);
 }
 
