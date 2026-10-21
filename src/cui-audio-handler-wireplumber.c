@@ -286,9 +286,30 @@ G_DEFINE_TYPE_WITH_CODE (
         G_ADD_PRIVATE (CuiAudioHandlerWireplumber))
 
 static void
+cui_audio_handler_wireplumber_dispose (GObject *object)
+{
+  CuiAudioHandlerWireplumber *self = CUI_AUDIO_HANDLER_WIREPLUMBER (object);
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+
+  if (priv->wp_core) {
+    if (wp_core_is_connected (priv->wp_core)) {
+      wp_core_disconnect (priv->wp_core);
+    }
+    g_clear_object (&priv->wp_core);
+  }
+
+  G_OBJECT_CLASS (cui_audio_handler_wireplumber_parent_class)->dispose (object);
+}
+
+static void
 cui_audio_handler_wireplumber_class_init (
     CuiAudioHandlerWireplumberClass *klass)
 {
+  GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+  object_class->dispose = cui_audio_handler_wireplumber_dispose;
+
   // we shouldn't have WP_INIT_SET_GLIB_LOG as it would interfere with
   // consuming applications which set their own GLib log handlers
   // (eg GNOME Calls)
