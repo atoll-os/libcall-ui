@@ -9,7 +9,6 @@
 #include "cui-audio-handler.h"
 #include "cui-audio-handler-dummy.h"
 #include "cui-audio-handler-callaudiod.h"
-#include "cui-audio-handler-wireplumber.h"
 #include "cui-encryption-indicator-priv.h"
 #include "cui-resources.h"
 

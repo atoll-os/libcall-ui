@@ -18,3 +18,7 @@ option('install-i18n',
        type: 'boolean', value: true,
        description: 'Whether to install translations')
 
+option('wireplumber',
+       type: 'feature', value: 'auto',
+       description: 'Whether to build WirePlumber support')
+

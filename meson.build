@@ -83,7 +83,11 @@ gio_dep = dependency('gio-2.0', version: '>= 2.62')
 gtk_dep = dependency('gtk4', version: '>=4.0')
 libadwaita_dep = dependency('libadwaita-1', version: '>=1.2')
 libcallaudio_dep = dependency('libcallaudio-0.1')
-libwireplumber_dep = dependency('wireplumber-0.5', version: '>= 0.5.0')
+libwireplumber_dep = dependency(
+  'wireplumber-0.5',
+  version: '>= 0.5.0',
+  required: get_option('wireplumber'),
+)
 
 config_h = configuration_data()
 config_h.set_quoted('GETTEXT_PACKAGE', 'call-ui')
@@ -111,6 +115,7 @@ summary = [
   '        Tests: @0@'.format(get_option('tests')),
   'Documentation: @0@'.format(get_option('gtk_doc')),
   ' Install i18n: @0@'.format(get_option('install-i18n')),
+  '  WirePlumber: @0@'.format(libwireplumber_dep.found()),
   '-----------',
 ]
 

@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include "cui-config.h"
-
 #include <glib-object.h>
 
 G_BEGIN_DECLS

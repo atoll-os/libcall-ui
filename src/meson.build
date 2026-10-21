@@ -15,10 +15,13 @@ call_ui_deps = [
   gio_dep,
   gtk_dep,
   libadwaita_dep,
-  libwireplumber_dep,
   cc.find_library('m', required: false),
   cc.find_library('rt', required: false),
 ]
+
+if libwireplumber_dep.found()
+  call_ui_deps += [ libwireplumber_dep ]
+endif
 
 call_ui_private_sources = files(
   'cui-encryption-indicator.c',
@@ -32,7 +35,6 @@ call_ui_public_sources = files(
  'cui-audio-handler.c',
  'cui-audio-handler-dummy.c',
  'cui-audio-handler-callaudiod.c',
- 'cui-audio-handler-wireplumber.c',
  'cui-call.h',
  'cui-call-display.c',
  'cui-call-display.h',
@@ -43,6 +45,10 @@ call_ui_public_sources = files(
  'cui-keypad.c',
  'cui-keypad.h',
 )
+
+if libwireplumber_dep.found()
+  call_ui_public_sources += files('cui-audio-handler-wireplumber.c')
+endif
 
 call_ui_sources = [
   call_ui_public_sources,
