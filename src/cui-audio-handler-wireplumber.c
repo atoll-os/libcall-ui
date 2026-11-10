@@ -22,21 +22,28 @@ struct _CuiAudioHandlerWireplumber
 typedef struct
 {
   WpCore *wp_core;
+  WpObjectManager *device_mgr;
+  WpObjectManager *node_mgr;
+  gboolean pending_speaker_switch;
 } CuiAudioHandlerWireplumberPrivate;
 
-typedef struct _CuiWpOpContext
-{
-  WpCore *wp_core;
-  gboolean want;
-} CuiWpOpContext;
+static void
+cui_audio_handler_wireplumber_iface_init (CuiAudioHandlerInterface *iface);
+
+G_DEFINE_TYPE_WITH_CODE (
+    CuiAudioHandlerWireplumber, cui_audio_handler_wireplumber, G_TYPE_OBJECT,
+    G_IMPLEMENT_INTERFACE (CUI_TYPE_AUDIO_HANDLER,
+                           cui_audio_handler_wireplumber_iface_init)
+        G_ADD_PRIVATE (CuiAudioHandlerWireplumber))
 
 static void
 on_mixer_api_loaded (GObject *source_object, GAsyncResult *res, gpointer data)
 {
+  CuiAudioHandlerWireplumber *self = CUI_AUDIO_HANDLER_WIREPLUMBER (data);
   CuiAudioHandlerWireplumberPrivate *priv;
   g_autoptr (GError) error = NULL;
 
-  priv = (CuiAudioHandlerWireplumberPrivate *) data;
+  priv = cui_audio_handler_wireplumber_get_instance_private (self);
 
   if (!wp_core_load_component_finish (priv->wp_core, res, &error)) {
     g_warning ("Could not load mixer-api plugin for WirePlumber: %s",
@@ -48,10 +55,11 @@ static void
 on_default_nodes_api_loaded (GObject *source_object, GAsyncResult *res,
                              gpointer data)
 {
+  CuiAudioHandlerWireplumber *self = CUI_AUDIO_HANDLER_WIREPLUMBER (data);
   CuiAudioHandlerWireplumberPrivate *priv;
   g_autoptr (GError) error = NULL;
 
-  priv = (CuiAudioHandlerWireplumberPrivate *) data;
+  priv = cui_audio_handler_wireplumber_get_instance_private (self);
 
   if (!wp_core_load_component_finish (priv->wp_core, res, &error)) {
     g_warning ("Could not load default-nodes-api plugin for WirePlumber: %s",
@@ -64,11 +72,11 @@ is_device_voice_call_capable (WpPipewireObject *device)
 {
   g_autoptr (WpIterator) iter = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
+
+  iter = wp_pipewire_object_enum_params_sync (device, "EnumProfile", NULL);
   if (!iter) {
     return FALSE;
   }
-
-  iter = wp_pipewire_object_enum_params_sync (device, "EnumProfile", NULL);
 
   for (; wp_iterator_next (iter, &val); g_value_unset (&val)) {
     WpSpaPod *pod = g_value_get_boxed (&val);
@@ -89,154 +97,223 @@ is_device_voice_call_capable (WpPipewireObject *device)
   return FALSE;
 }
 
-static void
-on_node_manager_installed_mute_mic (WpObjectManager *node_mgr, gpointer data)
+static gboolean
+set_node_as_default_sink (WpCore *core, const char *node_name)
 {
-  CuiWpOpContext *ctx = (CuiWpOpContext *) data;
-  WpCore *core = ctx->wp_core;
-  gboolean want_mute = ctx->want;
-  WpIterator *obj_iter = wp_object_manager_new_iterator (node_mgr);
-  g_auto (GValue) val = G_VALUE_INIT;
+  g_autoptr (WpPlugin) def_nodes_api = wp_plugin_find (core, "default-nodes-api");
+  gboolean success = FALSE;
 
-  for (; wp_iterator_next (obj_iter, &val); g_value_unset (&val)) {
+  if (!def_nodes_api) {
+    g_warning ("Could not load WirePlumber default nodes API");
+    return FALSE;
+  }
+
+  g_signal_emit_by_name (def_nodes_api, "set-default-configured-node-name",
+                         "Audio/Sink", node_name, &success);
+  if (!success) {
+    g_warning ("Could not set speaker node as default");
+  }
+
+  return success;
+}
+
+static gboolean
+set_speaker_node_as_default (CuiAudioHandlerWireplumber *self,
+                             WpPipewireObject *device)
+{
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+  g_autoptr (WpProperties) device_props = NULL;
+  const char *device_id;
+  g_autoptr (WpIterator) node_iter = NULL;
+  g_auto (GValue) val = G_VALUE_INIT;
+  gboolean found = FALSE;
+
+  device_props = wp_pipewire_object_get_properties (device);
+  device_id = wp_properties_get (device_props, "object.id");
+  if (!device_id) {
+    return FALSE;
+  }
+
+  node_iter = wp_object_manager_new_filtered_iterator (
+      priv->node_mgr,
+      WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "device.id", "=s", device_id,
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "media.class", "=s", "Audio/Sink",
+      NULL);
+  if (!node_iter) {
+    return FALSE;
+  }
+
+  for (; wp_iterator_next (node_iter, &val); g_value_unset (&val)) {
     WpPipewireObject *node = g_value_get_object (&val);
     g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (node);
-    guint32 node_id = wp_proxy_get_bound_id (WP_PROXY (node));
-    GVariantBuilder b;
-    GVariant *volume_dict;
-    gboolean success = FALSE;
-    g_autoptr (WpPlugin) mixer = wp_plugin_find (core, "mixer-api");
+    const char *node_name = wp_properties_get (props, "node.name");
 
-    if (!mixer) {
+    if (node_name && g_strstr_len (node_name, -1, "Speaker") != NULL) {
+      if (set_node_as_default_sink (priv->wp_core, node_name)) {
+        found = TRUE;
+      }
+    }
+  }
+
+  return found;
+}
+
+static void
+on_node_added (G_GNUC_UNUSED WpObjectManager *node_mgr,
+               WpPipewireObject *node,
+               gpointer data)
+{
+  CuiAudioHandlerWireplumber *self = CUI_AUDIO_HANDLER_WIREPLUMBER (data);
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+  g_autoptr (WpProperties) props = NULL;
+  const char *media_class;
+  const char *node_name;
+  const char *device_id;
+
+  if (!priv->pending_speaker_switch) {
+    return;
+  }
+
+  props = wp_pipewire_object_get_properties (node);
+  if (!props) {
+    return;
+  }
+
+  media_class = wp_properties_get (props, "media.class");
+  if (g_strcmp0 (media_class, "Audio/Sink") != 0) {
+    return;
+  }
+
+  node_name = wp_properties_get (props, "node.name");
+  if (!node_name || g_strstr_len (node_name, -1, "Speaker") == NULL) {
+    return;
+  }
+
+  device_id = wp_properties_get (props, "device.id");
+  if (device_id && priv->device_mgr) {
+    g_autoptr (WpPipewireObject) device = wp_object_manager_lookup (
+        priv->device_mgr,
+        WP_TYPE_DEVICE,
+        WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "=s", device_id,
+        NULL);
+    if (device && !is_device_voice_call_capable (device)) {
       return;
     }
+  }
 
-    g_variant_builder_init (&b, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add (&b, "{sv}", "mute",
-                           g_variant_new_boolean (want_mute));
-    volume_dict = g_variant_builder_end (&b);
-
-    g_signal_emit_by_name (mixer, "set-volume", node_id, volume_dict, &success);
-    if (!success) {
-      g_warning ("Could not mute source %s\n",
-                 wp_properties_get (props, "node.name"));
-    }
+  if (set_node_as_default_sink (priv->wp_core, node_name)) {
+    priv->pending_speaker_switch = FALSE;
   }
 }
 
 static void
-on_object_manager_installed_mute_mic (WpObjectManager *obj_mgr, gpointer data)
+cui_audio_handler_wireplumber_mute_mic (CuiAudioHandler *self,
+                                        gboolean want_mute)
 {
-  CuiWpOpContext *ctx = (CuiWpOpContext *) data;
+  CuiAudioHandlerWireplumberPrivate *priv;
+  g_autoptr (WpPlugin) mixer = NULL;
+  g_autoptr (WpIterator) dev_iter = NULL;
+  g_auto (GValue) dev_val = G_VALUE_INIT;
 
-  g_autoptr (WpIterator) obj_iter = wp_object_manager_new_iterator (obj_mgr);
-  g_auto (GValue) val = G_VALUE_INIT;
+  priv = cui_audio_handler_wireplumber_get_instance_private (
+      CUI_AUDIO_HANDLER_WIREPLUMBER (self));
 
-  for (; wp_iterator_next (obj_iter, &val); g_value_unset (&val)) {
-    WpPipewireObject *device = g_value_get_object (&val);
-    g_autoptr (WpProperties) props = NULL;
+  if (!priv->wp_core || !priv->device_mgr || !priv->node_mgr) {
+    return;
+  }
+
+  mixer = wp_plugin_find (priv->wp_core, "mixer-api");
+  if (!mixer) {
+    g_warning ("Could not find mixer-api plugin for WirePlumber");
+    return;
+  }
+
+  dev_iter = wp_object_manager_new_iterator (priv->device_mgr);
+  if (!dev_iter) {
+    return;
+  }
+
+  for (; wp_iterator_next (dev_iter, &dev_val); g_value_unset (&dev_val)) {
+    WpPipewireObject *device = g_value_get_object (&dev_val);
+    g_autoptr (WpProperties) dev_props = NULL;
     const char *device_id;
-    WpObjectManager *node_mgr;
-    WpObjectInterest *source_interest;
+    g_autoptr (WpIterator) node_iter = NULL;
+    g_auto (GValue) node_val = G_VALUE_INIT;
 
     if (!is_device_voice_call_capable (device)) {
       continue;
     }
 
-    props = wp_pipewire_object_get_properties (device);
-    device_id = wp_properties_get (props, "object.id");
+    dev_props = wp_pipewire_object_get_properties (device);
+    device_id = wp_properties_get (dev_props, "object.id");
+    if (!device_id) {
+      continue;
+    }
 
-    node_mgr = wp_object_manager_new ();
-    source_interest = wp_object_interest_new (
-        WP_TYPE_NODE, WP_CONSTRAINT_TYPE_PW_PROPERTY, "device.id", "=s",
-        device_id, WP_CONSTRAINT_TYPE_PW_PROPERTY, "media.class", "=s",
-        "Audio/Source", NULL);
-    wp_object_manager_add_interest_full (node_mgr, source_interest);
+    node_iter = wp_object_manager_new_filtered_iterator (
+        priv->node_mgr,
+        WP_TYPE_NODE,
+        WP_CONSTRAINT_TYPE_PW_PROPERTY, "device.id", "=s", device_id,
+        WP_CONSTRAINT_TYPE_PW_PROPERTY, "media.class", "=s", "Audio/Source",
+        NULL);
+    if (!node_iter) {
+      continue;
+    }
 
-    g_signal_connect (node_mgr,
-                      "installed",
-                      G_CALLBACK (on_node_manager_installed_mute_mic),
-                      ctx);
-    wp_core_install_object_manager (ctx->wp_core, node_mgr);
-    wp_object_manager_request_object_features (node_mgr, WP_TYPE_NODE,
-                                               WP_OBJECT_FEATURES_ALL);
-  }
-}
+    for (; wp_iterator_next (node_iter, &node_val); g_value_unset (&node_val)) {
+      WpPipewireObject *node = g_value_get_object (&node_val);
+      g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (node);
+      guint32 node_id = wp_proxy_get_bound_id (WP_PROXY (node));
+      GVariantBuilder b;
+      GVariant *volume_dict;
+      gboolean success = FALSE;
 
-static void
-on_node_manager_installed_switch_to_speaker (WpObjectManager *node_mgr,
-                                             gpointer data)
-{
-  CuiWpOpContext *ctx = (CuiWpOpContext *) data;
-  g_autoptr (WpPlugin) def_nodes_api = NULL;
-  WpIterator *obj_iter = wp_object_manager_new_iterator (node_mgr);
-  g_auto (GValue) val = G_VALUE_INIT;
+      g_variant_builder_init (&b, G_VARIANT_TYPE_VARDICT);
+      g_variant_builder_add (&b, "{sv}", "mute",
+                             g_variant_new_boolean (want_mute));
+      volume_dict = g_variant_builder_end (&b);
 
-  def_nodes_api = wp_plugin_find (ctx->wp_core, "default-nodes-api");
-  if (!def_nodes_api) {
-    g_warning ("Could not load WirePlumber default nodes API");
-    return;
-  }
-
-  for (; wp_iterator_next (obj_iter, &val); g_value_unset (&val)) {
-    WpPipewireObject *node = g_value_get_object (&val);
-    g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (node);
-    gboolean success = FALSE;
-    const char *node_name = wp_properties_get (props, "node.name");
-
-    if (g_strstr_len (node_name, -1, "Speaker") != NULL) {
-      g_signal_emit_by_name (def_nodes_api, "set-default-configured-node-name",
-                             "Audio/Sink", node_name, &success);
-
+      g_signal_emit_by_name (mixer, "set-volume", node_id, volume_dict, &success);
       if (!success) {
-        g_warning ("Could not set speaker node as default");
+        g_warning ("Could not mute source %s\n",
+                   wp_properties_get (props, "node.name"));
       }
     }
   }
 }
 
 static void
-set_speaker_node_as_default (CuiWpOpContext *ctx, WpPipewireObject *device)
+cui_audio_handler_wireplumber_enable_speaker (CuiAudioHandler *self,
+                                              gboolean want_speaker)
 {
-  g_autoptr (WpProperties) device_props = NULL;
-  const char *device_id;
-  WpObjectManager *node_mgr;
-  WpObjectInterest *source_interest;
-
-  device_props = wp_pipewire_object_get_properties (device);
-  device_id = wp_properties_get (device_props, "object.id");
-
-  node_mgr = wp_object_manager_new ();
-  source_interest = wp_object_interest_new (
-      WP_TYPE_NODE, WP_CONSTRAINT_TYPE_PW_PROPERTY, "device.id", "=s",
-      device_id, WP_CONSTRAINT_TYPE_PW_PROPERTY, "media.class", "=s",
-      "Audio/Sink", NULL);
-  wp_object_manager_add_interest_full (node_mgr, source_interest);
-
-  g_signal_connect (node_mgr,
-                    "installed",
-                    G_CALLBACK (on_node_manager_installed_switch_to_speaker),
-                    ctx);
-  wp_core_install_object_manager (ctx->wp_core, node_mgr);
-  wp_object_manager_request_object_features (node_mgr, WP_TYPE_NODE,
-                                             WP_OBJECT_FEATURES_ALL);
-}
-
-static void
-on_object_manager_installed_enable_speaker (WpObjectManager *obj_mgr,
-                                            gpointer data)
-{
-  CuiWpOpContext *ctx = (CuiWpOpContext *) data;
-
-  g_autoptr (WpIterator) obj_iter = wp_object_manager_new_iterator (obj_mgr);
+  CuiAudioHandlerWireplumberPrivate *priv;
+  g_autoptr (WpIterator) dev_iter = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
 
-  for (; wp_iterator_next (obj_iter, &val); g_value_unset (&val)) {
+  priv = cui_audio_handler_wireplumber_get_instance_private (
+      CUI_AUDIO_HANDLER_WIREPLUMBER (self));
+
+  priv->pending_speaker_switch = want_speaker;
+
+  if (!priv->wp_core || !priv->device_mgr) {
+    return;
+  }
+
+  dev_iter = wp_object_manager_new_iterator (priv->device_mgr);
+  if (!dev_iter) {
+    return;
+  }
+
+  for (; wp_iterator_next (dev_iter, &val); g_value_unset (&val)) {
     WpPipewireObject *device = g_value_get_object (&val);
-    g_autoptr (WpIterator) profiles_iter =
-        wp_pipewire_object_enum_params_sync (device, "EnumProfile", NULL);
+    g_autoptr (WpIterator) profiles_iter = NULL;
     g_auto (GValue) profile_val = G_VALUE_INIT;
 
+    profiles_iter =
+        wp_pipewire_object_enum_params_sync (device, "EnumProfile", NULL);
     if (!profiles_iter) {
       continue;
     }
@@ -244,12 +321,11 @@ on_object_manager_installed_enable_speaker (WpObjectManager *obj_mgr,
     for (; wp_iterator_next (profiles_iter, &profile_val);
          g_value_unset (&profile_val)) {
       WpSpaPod *pod = g_value_get_boxed (&profile_val);
-      g_autoptr (WpSpaPodParser) parser =
-          wp_spa_pod_parser_new_object (pod, NULL);
-
+      g_autoptr (WpSpaPodParser) parser = NULL;
       gint index = 0;
       const char *name = NULL;
 
+      parser = wp_spa_pod_parser_new_object (pod, NULL);
       if (!wp_spa_pod_parser_get (parser, "index", "i", &index, "name", "s",
                                   &name, NULL)) {
         continue;
@@ -260,8 +336,8 @@ on_object_manager_installed_enable_speaker (WpObjectManager *obj_mgr,
         continue;
       }
 
-      if ((g_strstr_len (name, -1, "Speaker") != NULL && ctx->want) ||
-          (g_strstr_len (name, -1, "Earpiece") != NULL && !ctx->want)) {
+      if ((g_strstr_len (name, -1, "Speaker") != NULL && want_speaker) ||
+          (g_strstr_len (name, -1, "Earpiece") != NULL && !want_speaker)) {
         wp_pipewire_object_set_param (
             device, "Profile", 0,
             wp_spa_pod_new_object ("Spa:Pod:Object:Param:Profile", "Profile",
@@ -270,20 +346,29 @@ on_object_manager_installed_enable_speaker (WpObjectManager *obj_mgr,
       }
     }
 
-    if (ctx->want) {
-      set_speaker_node_as_default (ctx, device);
+    if (want_speaker) {
+      if (set_speaker_node_as_default (CUI_AUDIO_HANDLER_WIREPLUMBER (self),
+                                       device)) {
+        priv->pending_speaker_switch = FALSE;
+      }
     }
   }
 }
 
 static void
-cui_audio_handler_wireplumber_iface_init (CuiAudioHandlerInterface *iface);
+cui_audio_handler_wireplumber_enable_call_mode (CuiAudioHandler *self,
+                                                gboolean want_call_mode)
+{
+  /* no-op: WirePlumber handles this automatically */
+}
 
-G_DEFINE_TYPE_WITH_CODE (
-    CuiAudioHandlerWireplumber, cui_audio_handler_wireplumber, G_TYPE_OBJECT,
-    G_IMPLEMENT_INTERFACE (CUI_TYPE_AUDIO_HANDLER,
-                           cui_audio_handler_wireplumber_iface_init)
-        G_ADD_PRIVATE (CuiAudioHandlerWireplumber))
+static void
+cui_audio_handler_wireplumber_iface_init (CuiAudioHandlerInterface *iface)
+{
+  iface->mute_mic = cui_audio_handler_wireplumber_mute_mic;
+  iface->enable_speaker = cui_audio_handler_wireplumber_enable_speaker;
+  iface->enable_call_mode = cui_audio_handler_wireplumber_enable_call_mode;
+}
 
 static void
 cui_audio_handler_wireplumber_dispose (GObject *object)
@@ -291,6 +376,9 @@ cui_audio_handler_wireplumber_dispose (GObject *object)
   CuiAudioHandlerWireplumber *self = CUI_AUDIO_HANDLER_WIREPLUMBER (object);
   CuiAudioHandlerWireplumberPrivate *priv =
       cui_audio_handler_wireplumber_get_instance_private (self);
+
+  g_clear_object (&priv->device_mgr);
+  g_clear_object (&priv->node_mgr);
 
   if (priv->wp_core) {
     if (wp_core_is_connected (priv->wp_core)) {
@@ -334,74 +422,20 @@ cui_audio_handler_wireplumber_init (CuiAudioHandlerWireplumber *self)
       priv->wp_core, "libwireplumber-module-default-nodes-api", "module", NULL,
       "default-nodes-api", NULL,
       (GAsyncReadyCallback) on_default_nodes_api_loaded, self);
-}
 
-static void
-cui_audio_handler_wireplumber_mute_mic (CuiAudioHandler *self,
-                                        gboolean want_mute)
-{
-  CuiWpOpContext *ctx;
-  CuiAudioHandlerWireplumberPrivate *priv;
-
-  WpObjectManager *obj_mgr = wp_object_manager_new ();
-  WpObjectInterest *interest = wp_object_interest_new_type (WP_TYPE_DEVICE);
-
-  wp_object_manager_add_interest_full (obj_mgr, interest);
-  wp_object_manager_request_object_features (obj_mgr, WP_TYPE_DEVICE,
+  priv->device_mgr = wp_object_manager_new ();
+  wp_object_manager_add_interest (priv->device_mgr, WP_TYPE_DEVICE, NULL);
+  wp_object_manager_request_object_features (priv->device_mgr, WP_TYPE_DEVICE,
                                              WP_OBJECT_FEATURES_ALL);
+  wp_core_install_object_manager (priv->wp_core, priv->device_mgr);
 
-  priv = cui_audio_handler_wireplumber_get_instance_private (
-      CUI_AUDIO_HANDLER_WIREPLUMBER (self));
-  ctx = (CuiWpOpContext *) g_new0 (CuiWpOpContext, 1);
-  ctx->wp_core = priv->wp_core;
-  ctx->want = want_mute;
-
-  g_signal_connect (obj_mgr,
-                    "installed",
-                    G_CALLBACK (on_object_manager_installed_mute_mic),
-                    ctx);
-  wp_core_install_object_manager (priv->wp_core, obj_mgr);
-}
-
-static void
-cui_audio_handler_wireplumber_enable_speaker (CuiAudioHandler *self,
-                                              gboolean want_speaker)
-{
-  CuiWpOpContext *ctx;
-  CuiAudioHandlerWireplumberPrivate *priv;
-  WpObjectManager *obj_mgr = wp_object_manager_new ();
-  WpObjectInterest *interest = wp_object_interest_new_type (WP_TYPE_DEVICE);
-
-  wp_object_manager_add_interest_full (obj_mgr, interest);
-  wp_object_manager_request_object_features (obj_mgr, WP_TYPE_DEVICE,
+  priv->node_mgr = wp_object_manager_new ();
+  wp_object_manager_add_interest (priv->node_mgr, WP_TYPE_NODE, NULL);
+  wp_object_manager_request_object_features (priv->node_mgr, WP_TYPE_NODE,
                                              WP_OBJECT_FEATURES_ALL);
-
-  priv = cui_audio_handler_wireplumber_get_instance_private (
-          CUI_AUDIO_HANDLER_WIREPLUMBER (self));
-  ctx = (CuiWpOpContext *) g_new0 (CuiWpOpContext, 1);
-  ctx->wp_core = priv->wp_core;
-  ctx->want = want_speaker;
-
-  g_signal_connect (obj_mgr,
-                    "installed",
-                    G_CALLBACK (on_object_manager_installed_enable_speaker),
-                    ctx);
-  wp_core_install_object_manager (priv->wp_core, obj_mgr);
-}
-
-static void
-cui_audio_handler_wireplumber_enable_call_mode (CuiAudioHandler *self,
-                                                gboolean want_call_mode)
-{
-  /* no-op: WirePlumber handles this automatically */
-}
-
-static void
-cui_audio_handler_wireplumber_iface_init (CuiAudioHandlerInterface *iface)
-{
-  iface->mute_mic = cui_audio_handler_wireplumber_mute_mic;
-  iface->enable_speaker = cui_audio_handler_wireplumber_enable_speaker;
-  iface->enable_call_mode = cui_audio_handler_wireplumber_enable_call_mode;
+  g_signal_connect_object (priv->node_mgr, "object-added",
+                           G_CALLBACK (on_node_added), self, 0);
+  wp_core_install_object_manager (priv->wp_core, priv->node_mgr);
 }
 
 CuiAudioHandlerWireplumber *
