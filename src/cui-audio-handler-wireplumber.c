@@ -341,7 +341,7 @@ cui_audio_handler_wireplumber_enable_speaker (CuiAudioHandler *self,
         wp_pipewire_object_set_param (
             device, "Profile", 0,
             wp_spa_pod_new_object ("Spa:Pod:Object:Param:Profile", "Profile",
-                                   "index", "i", index, "save", "b", TRUE,
+                                   "index", "i", index, "save", "b", FALSE,
                                    NULL));
       }
     }
