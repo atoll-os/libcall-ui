@@ -10,3 +10,5 @@
 #mesondefine LOCALEDIR
 
 #mesondefine TOP_SOURCE_DIR
+
+#mesondefine HAVE_WIREPLUMBER

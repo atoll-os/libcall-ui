@@ -4,9 +4,20 @@
  * SPDX-License-Identifier: LGPL-2.1-or-later
  */
 
+#include "cui-config.h"
+
 #include "cui-audio-profile-pod.h"
 
 #include <glib.h>
+
+/*
+ * This test is only built where WirePlumber is: cui-config.h has to say so,
+ * or cui_init () is compiled without the WirePlumber handler and never takes
+ * it (the template lists the macros it defines; a missing one is silent).
+ */
+#ifndef HAVE_WIREPLUMBER
+# error "built with WirePlumber, but cui-config.h does not define HAVE_WIREPLUMBER"
+#endif
 
 static WpSpaPod *
 new_profile (gint index, const char *name, const char *available, gint priority)

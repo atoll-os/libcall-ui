@@ -71,7 +71,7 @@ if libwireplumber_dep.found()
                  pie: true,
                  link_with : call_ui_lib,
                  dependencies : libcall_ui_dep,
-                 include_directories : [src_inc, tests_inc]
+                 include_directories : [root_inc, src_inc, tests_inc]
   )
   test ('audio-profile-pod', pod_test, env: test_env)
 endif
