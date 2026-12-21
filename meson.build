@@ -93,6 +93,9 @@ config_h = configuration_data()
 config_h.set_quoted('GETTEXT_PACKAGE', 'call-ui')
 config_h.set_quoted('LOCALEDIR', localedir)
 config_h.set_quoted('TOP_SOURCE_DIR', meson.current_source_dir())
+if libwireplumber_dep.found()
+  config_h.set('HAVE_WIREPLUMBER', 1)
+endif
 
 configure_file(
   input: 'cui-config.h.in',

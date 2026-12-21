@@ -9,6 +9,11 @@
 #include "cui-audio-handler.h"
 #include "cui-audio-handler-dummy.h"
 #include "cui-audio-handler-callaudiod.h"
+#include "cui-audio-routing.h"
+#ifdef HAVE_WIREPLUMBER
+# include "cui-audio-handler-wireplumber.h"
+# include <wireplumber-0.5/wp/wp.h>
+#endif
 #include "cui-encryption-indicator-priv.h"
 #include "cui-resources.h"
 
@@ -66,9 +71,64 @@ cui_init_icons (void)
   g_once_init_leave (&guard, 1);
 }
 
+#ifdef HAVE_WIREPLUMBER
+/* PipeWire's socket, where PipeWire clients look for it */
+static gboolean
+pipewire_socket_exists (void)
+{
+  const char *remote = g_getenv ("PIPEWIRE_REMOTE");
+  const char *dir;
+  g_autofree char *path = NULL;
+
+  if (remote == NULL || *remote == '\0')
+    remote = "pipewire-0";
+
+  if (g_path_is_absolute (remote))
+    return g_file_test (remote, G_FILE_TEST_EXISTS);
+
+  dir = g_getenv ("PIPEWIRE_RUNTIME_DIR");
+  if (dir == NULL || *dir == '\0')
+    dir = g_get_user_runtime_dir ();
+
+  path = g_build_filename (dir, remote, NULL);
+  return g_file_test (path, G_FILE_TEST_EXISTS);
+}
+
+/* Whether WirePlumber, and not callaudiod, routes the audio of a call */
+static gboolean
+wireplumber_in_charge (void)
+{
+  return cui_audio_wireplumber_routes (wp_get_library_version ()) &&
+         pipewire_socket_exists ();
+}
+#endif
+
+/*
+ * CUI_AUDIO_HANDLER=callaudiod or =wireplumber chooses the handler by hand,
+ * for when the check below gets a system wrong.
+ */
+static CuiAudioHandler *
+cui_audio_handler_new_default (void)
+{
+#ifdef HAVE_WIREPLUMBER
+  const char *forced = g_getenv ("CUI_AUDIO_HANDLER");
+
+  if (g_strcmp0 (forced, "callaudiod") != 0 &&
+      (g_strcmp0 (forced, "wireplumber") == 0 || wireplumber_in_charge ())) {
+    g_debug ("Using the WirePlumber audio handler");
+    return CUI_AUDIO_HANDLER (cui_audio_handler_wireplumber_new ());
+  }
+#endif
+
+  g_debug ("Using the callaudiod audio handler");
+  return CUI_AUDIO_HANDLER (cui_audio_handler_callaudiod_new ());
+}
+
 /**
  * cui_init:
- * @init_callaudio: Whether to initialize libcallaudio
+ * @init_callaudio: Whether to set up call audio: the WirePlumber handler
+ *   if call-ui was built with WirePlumber and WirePlumber routes calls, else
+ *   libcallaudio (callaudiod)
  *
  * Call this function just after initializing GTK, if you are using
  * #GtkApplication it means it must be called when the #GApplication::startup
@@ -99,7 +159,7 @@ cui_init (gboolean init_callaudio)
 
   if (cui_audio_handler == NULL) {
     if (init_callaudio) {
-      cui_audio_handler = CUI_AUDIO_HANDLER (cui_audio_handler_callaudiod_new ());
+      cui_audio_handler = cui_audio_handler_new_default ();
     } else {
       cui_audio_handler = CUI_AUDIO_HANDLER (cui_audio_handler_dummy_new ());
     }
