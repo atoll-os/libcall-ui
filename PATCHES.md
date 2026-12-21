@@ -1,0 +1,40 @@
+# Atoll's patches to libcall-ui
+
+`atoll-51` is upstream's [libcall-ui](https://gitlab.gnome.org/World/Phosh/libcall-ui) at `3a2044f8`
+(the revision GNOME Calls `v51.1` pins as its meson wrap) plus the commits below. Atoll's
+[calls fork](https://github.com/atoll-os/calls) points its wrap here. The goal: the speaker button of a
+call on a phone whose UCM "Voice Call" verb has the earpiece and the loudspeaker as separate card
+profiles (OnePlus 6T) moves the call between them. callaudiod only switches the port inside the active
+sink, never the card profile.
+
+Every commit is written to go upstream; offering one there is done by hand, not by an agent. None of
+this is tested on a phone yet; the tests below run without one.
+
+| Commit | From | State |
+| --- | --- | --- |
+| `88ca71c` Move to generic audio handler interface | upstream `main` (`8016a47`) | in upstream, cherry-picked because the pin is older |
+| `5b2359e` CuiAudioHandler: note that all iface methods ... | upstream `main` (`0f0bf37`) | in upstream, cherry-picked |
+| `24909e1` .. `fda63fc` (9 commits: Add wireplumber audio handler ... clear cancellable in dispose itself) | [MR 104](https://gitlab.gnome.org/World/Phosh/libcall-ui/-/merge_requests/104) by Bharadwaj Raju, unchanged | draft upstream, cherry-picked in order |
+| `2f34926` audio-routing: choose the voice call profile | Atoll | pure function plus test, no WirePlumber needed |
+| `109da76` audio-profile-pod: read a profile from WirePlumber | Atoll | test builds the pods as PipeWire sends them |
+| `198f29f` wireplumber: only switch a device in a call | Atoll | uses the choice; waits for the device list |
+| `bbaf0f8` wireplumber: put the default sink back | Atoll | restores the configured default sink |
+| `1375b46` wireplumber: keep the mic mute across a switch | Atoll | |
+| `b2affad` audio-routing: tell if WirePlumber routes calls | Atoll | WirePlumber newer than 0.5.10, as callaudiod checks |
+| `8d46ce9` main: use the WirePlumber handler where it routes | Atoll | `CUI_AUDIO_HANDLER=callaudiod\|wireplumber` overrides |
+| `36ee25f` wireplumber: do a mic mute asked for too early | Atoll | |
+
+## What is not covered
+
+- Calls that are not cellular (SIP): the handler only switches a card that is in a Voice Call profile,
+  and WirePlumber only puts a card there for a modem call. The speaker button does nothing for them
+  with this handler (callaudiod's did switch the sink port).
+- Two calls at once: mute and speaker are state of the handler, not of one call; the end of one call
+  clears them.
+- No test runs the device and node handling: it needs a WirePlumber daemon with a card that has Voice
+  Call profiles.
+
+## Tests
+
+`meson test -C build`: `audio-routing` (profile choice, WirePlumber version check) always,
+`audio-profile-pod` when WirePlumber is built in.
