@@ -35,4 +35,6 @@ gint     cui_audio_profile_choose        (const CuiAudioProfile *profiles,
                                           gint                   restore,
                                           gboolean               want_speaker);
 
+gboolean cui_audio_wireplumber_routes     (const char            *version);
+
 G_END_DECLS

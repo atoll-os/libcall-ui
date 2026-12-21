@@ -123,6 +123,23 @@ test_headset_unplugged (void)
   g_assert_cmpint (cui_audio_profile_choose (p, N, SPEAKER, -1, FALSE), ==, EARPIECE);
 }
 
+static void
+test_wireplumber_routes (void)
+{
+  g_assert_false (cui_audio_wireplumber_routes (NULL));
+  g_assert_false (cui_audio_wireplumber_routes (""));
+  g_assert_false (cui_audio_wireplumber_routes ("garbage"));
+  g_assert_false (cui_audio_wireplumber_routes ("0.4.17"));
+  g_assert_false (cui_audio_wireplumber_routes ("0.5.9"));
+  g_assert_false (cui_audio_wireplumber_routes ("0.5.10"));
+  g_assert_true (cui_audio_wireplumber_routes ("0.5.11"));
+  g_assert_true (cui_audio_wireplumber_routes ("0.5.21"));
+  g_assert_true (cui_audio_wireplumber_routes ("0.6.0"));
+  g_assert_true (cui_audio_wireplumber_routes ("1.0.0"));
+  /* 0.5.100 is newer than 0.5.10: numbers, not strings */
+  g_assert_true (cui_audio_wireplumber_routes ("0.5.100"));
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -136,6 +153,8 @@ main (int argc, char *argv[])
   g_test_add_func ("/audio-routing/speaker-unavailable", test_speaker_unavailable);
   g_test_add_func ("/audio-routing/headset", test_headset);
   g_test_add_func ("/audio-routing/headset-unplugged", test_headset_unplugged);
+
+  g_test_add_func ("/audio-routing/wireplumber-routes", test_wireplumber_routes);
 
   return g_test_run ();
 }

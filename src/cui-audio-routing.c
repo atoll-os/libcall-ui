@@ -8,6 +8,7 @@
 
 #include "cui-audio-routing.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /*
@@ -96,4 +97,31 @@ cui_audio_profile_choose (const CuiAudioProfile *profiles,
   }
 
   return best ? best->index : -1;
+}
+
+/**
+ * cui_audio_wireplumber_routes:
+ * @version: The version of WirePlumber, as wp_get_library_version() returns it
+ *
+ * WirePlumber routes the audio of a call (it switches the card profile
+ * when a call starts) from 0.5.11 on; 0.5.10 was the last release
+ * without it. This is the check callaudiod makes to leave the routing to
+ * WirePlumber, with the same limit.
+ *
+ * Returns: %TRUE if @version is newer than 0.5.10
+ */
+gboolean
+cui_audio_wireplumber_routes (const char *version)
+{
+  guint major = 0, minor = 0, micro = 0;
+
+  if (version == NULL || sscanf (version, "%u.%u.%u", &major, &minor, &micro) < 1)
+    return FALSE;
+
+  if (major != 0)
+    return TRUE;
+  if (minor != 5)
+    return minor > 5;
+
+  return micro > 10;
 }
