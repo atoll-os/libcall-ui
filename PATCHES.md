@@ -23,6 +23,7 @@ this is tested on a phone yet; the tests below run without one.
 | `b2affad` audio-routing: tell if WirePlumber routes calls | Atoll | WirePlumber newer than 0.5.10, as callaudiod checks |
 | `8d46ce9` main: use the WirePlumber handler where it routes | Atoll | `CUI_AUDIO_HANDLER=callaudiod\|wireplumber` overrides |
 | `36ee25f` wireplumber: do a mic mute asked for too early | Atoll | |
+| `4b82cb1` config: define HAVE_WIREPLUMBER in cui-config.h | Atoll | without it `cui_init ()` never took the WirePlumber handler; the pod test fails to compile without it |
 
 ## What is not covered
 
