@@ -34,6 +34,9 @@ typedef struct
   gboolean pending_want_speaker;
   /* the loudspeaker is on in this call, by this handler */
   gboolean speaker_on;
+  /* the default sink as it was before the loudspeaker took it */
+  gboolean default_sink_saved;
+  char *saved_default_sink;
   GCancellable *cancellable;
 } CuiAudioHandlerWireplumberPrivate;
 
@@ -224,28 +227,58 @@ switch_device_profile (WpPipewireObject *device, gboolean want_speaker)
   return want_speaker;
 }
 
+/*
+ * Sets the configured default sink; @node_name %NULL clears it. WirePlumber
+ * keeps this setting, so the one that was set before is saved the first time
+ * and put back by restore_default_sink().
+ */
 static gboolean
-set_node_as_default_sink (WpCore *core, const char *node_name)
+set_configured_default_sink (CuiAudioHandlerWireplumber *self,
+                             const char *node_name)
 {
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
   g_autoptr (WpPlugin) def_nodes_api = NULL;
   gboolean success = FALSE;
 
-  if (!core)
+  if (!priv->wp_core)
     return FALSE;
 
-  def_nodes_api = wp_plugin_find (core, "default-nodes-api");
+  def_nodes_api = wp_plugin_find (priv->wp_core, "default-nodes-api");
   if (!def_nodes_api) {
     g_warning ("Could not load WirePlumber default nodes API");
     return FALSE;
   }
 
+  if (node_name && !priv->default_sink_saved) {
+    g_clear_pointer (&priv->saved_default_sink, g_free);
+    g_signal_emit_by_name (def_nodes_api, "get-default-configured-node-name",
+                           "Audio/Sink", &priv->saved_default_sink);
+    priv->default_sink_saved = TRUE;
+  }
+
   g_signal_emit_by_name (def_nodes_api, "set-default-configured-node-name",
                          "Audio/Sink", node_name, &success);
   if (!success) {
-    g_warning ("Could not set speaker node as default");
+    g_warning ("Could not set the default sink");
   }
 
   return success;
+}
+
+static void
+restore_default_sink (CuiAudioHandlerWireplumber *self)
+{
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+
+  if (!priv->default_sink_saved)
+    return;
+
+  /* nothing saved means it was not set: clear it again */
+  set_configured_default_sink (self, priv->saved_default_sink);
+  priv->default_sink_saved = FALSE;
+  g_clear_pointer (&priv->saved_default_sink, g_free);
 }
 
 static gboolean
@@ -282,7 +315,7 @@ set_speaker_node_as_default (CuiAudioHandlerWireplumber *self,
     const char *node_name = wp_properties_get (props, "node.name");
 
     if (node_name && g_strstr_len (node_name, -1, "Speaker") != NULL) {
-      if (set_node_as_default_sink (priv->wp_core, node_name)) {
+      if (set_configured_default_sink (self, node_name)) {
         found = TRUE;
       }
     }
@@ -338,7 +371,7 @@ on_node_added (WpObjectManager *node_mgr,
   if (g_cancellable_is_cancelled (priv->cancellable))
     return;
 
-  set_node_as_default_sink (priv->wp_core, node_name);
+  set_configured_default_sink (self, node_name);
 }
 
 static void
@@ -451,6 +484,8 @@ apply_speaker (CuiAudioHandlerWireplumber *self, gboolean want_speaker)
   }
 
   priv->speaker_on = on_speaker;
+  if (!on_speaker)
+    restore_default_sink (self);
 }
 
 static void
@@ -495,7 +530,29 @@ static void
 cui_audio_handler_wireplumber_enable_call_mode (CuiAudioHandler *self,
                                                 gboolean want_call_mode)
 {
-  /* no-op: WirePlumber handles this automatically */
+  CuiAudioHandlerWireplumber *wp_self = CUI_AUDIO_HANDLER_WIREPLUMBER (self);
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (wp_self);
+
+  /*
+   * WirePlumber enters and leaves the call profile by itself. What the call
+   * left behind is ours to clean up: the loudspeaker is not wanted for the
+   * next call, and the default sink is the user's again.
+   */
+  if (want_call_mode || g_cancellable_is_cancelled (priv->cancellable))
+    return;
+
+  priv->pending_speaker_switch = FALSE;
+  priv->speaker_on = FALSE;
+  restore_default_sink (wp_self);
+
+  if (priv->device_mgr) {
+    g_autoptr (WpIterator) dev_iter = wp_object_manager_new_iterator (priv->device_mgr);
+    g_auto (GValue) val = G_VALUE_INIT;
+
+    for (; dev_iter && wp_iterator_next (dev_iter, &val); g_value_unset (&val))
+      g_object_set_data (g_value_get_object (&val), RESTORE_PROFILE_KEY, NULL);
+  }
 }
 
 static void
@@ -513,11 +570,14 @@ cui_audio_handler_wireplumber_dispose (GObject *object)
   CuiAudioHandlerWireplumberPrivate *priv =
       cui_audio_handler_wireplumber_get_instance_private (self);
 
+  restore_default_sink (self);
+
   g_cancellable_cancel (priv->cancellable);
   g_clear_object (&priv->cancellable);
 
   priv->pending_speaker_switch = FALSE;
   priv->speaker_on = FALSE;
+  g_clear_pointer (&priv->saved_default_sink, g_free);
 
   g_clear_object (&priv->device_mgr);
   g_clear_object (&priv->node_mgr);
