@@ -34,6 +34,8 @@ typedef struct
   gboolean pending_want_speaker;
   /* the loudspeaker is on in this call, by this handler */
   gboolean speaker_on;
+  /* the microphone is muted in this call, by this handler */
+  gboolean mic_muted;
   /* the default sink as it was before the loudspeaker took it */
   gboolean default_sink_saved;
   char *saved_default_sink;
@@ -325,6 +327,36 @@ set_speaker_node_as_default (CuiAudioHandlerWireplumber *self,
 }
 
 static void
+set_source_mute (CuiAudioHandlerWireplumber *self,
+                 WpPipewireObject *node,
+                 gboolean want_mute)
+{
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+  g_autoptr (WpPlugin) mixer = NULL;
+  GVariantBuilder b;
+  gboolean success = FALSE;
+
+  mixer = wp_plugin_find (priv->wp_core, "mixer-api");
+  if (!mixer) {
+    g_warning ("Could not find mixer-api plugin for WirePlumber");
+    return;
+  }
+
+  g_variant_builder_init (&b, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add (&b, "{sv}", "mute", g_variant_new_boolean (want_mute));
+
+  g_signal_emit_by_name (mixer, "set-volume",
+                         wp_proxy_get_bound_id (WP_PROXY (node)),
+                         g_variant_builder_end (&b), &success);
+  if (!success) {
+    g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (node);
+
+    g_warning ("Could not mute source %s", wp_properties_get (props, "node.name"));
+  }
+}
+
+static void
 on_node_added (WpObjectManager *node_mgr,
                WpPipewireObject *node,
                gpointer data)
@@ -337,7 +369,7 @@ on_node_added (WpObjectManager *node_mgr,
   const char *node_name;
   const char *device_id;
 
-  if (g_cancellable_is_cancelled (priv->cancellable) || !priv->speaker_on || !priv->wp_core)
+  if (g_cancellable_is_cancelled (priv->cancellable) || !priv->wp_core)
     return;
 
   props = wp_pipewire_object_get_properties (node);
@@ -346,7 +378,23 @@ on_node_added (WpObjectManager *node_mgr,
   }
 
   media_class = wp_properties_get (props, "media.class");
-  if (g_strcmp0 (media_class, "Audio/Sink") != 0) {
+
+  /* a profile switch makes new sources: they do not know the call was muted */
+  if (priv->mic_muted && g_strcmp0 (media_class, "Audio/Source") == 0) {
+    device_id = wp_properties_get (props, "device.id");
+    if (device_id && priv->device_mgr) {
+      g_autoptr (WpPipewireObject) device = wp_object_manager_lookup (
+          priv->device_mgr,
+          WP_TYPE_DEVICE,
+          WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "=s", device_id,
+          NULL);
+      if (device && is_device_voice_call_capable (device))
+        set_source_mute (self, node, TRUE);
+    }
+    return;
+  }
+
+  if (!priv->speaker_on || g_strcmp0 (media_class, "Audio/Sink") != 0) {
     return;
   }
 
@@ -374,26 +422,17 @@ on_node_added (WpObjectManager *node_mgr,
   set_configured_default_sink (self, node_name);
 }
 
+/* Mutes or unmutes the sources of every device that is in a call */
 static void
-cui_audio_handler_wireplumber_mute_mic (CuiAudioHandler *self,
-                                        gboolean want_mute)
+apply_mic_mute (CuiAudioHandlerWireplumber *self, gboolean want_mute)
 {
-  CuiAudioHandlerWireplumberPrivate *priv;
-  g_autoptr (WpPlugin) mixer = NULL;
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
   g_autoptr (WpIterator) dev_iter = NULL;
   g_auto (GValue) dev_val = G_VALUE_INIT;
 
-  priv = cui_audio_handler_wireplumber_get_instance_private (
-      CUI_AUDIO_HANDLER_WIREPLUMBER (self));
-
   if (g_cancellable_is_cancelled (priv->cancellable) || !priv->wp_core || !priv->device_mgr || !priv->node_mgr)
     return;
-
-  mixer = wp_plugin_find (priv->wp_core, "mixer-api");
-  if (!mixer) {
-    g_warning ("Could not find mixer-api plugin for WirePlumber");
-    return;
-  }
 
   dev_iter = wp_object_manager_new_iterator (priv->device_mgr);
   if (!dev_iter) {
@@ -431,28 +470,25 @@ cui_audio_handler_wireplumber_mute_mic (CuiAudioHandler *self,
     }
 
     for (; wp_iterator_next (node_iter, &node_val); g_value_unset (&node_val)) {
-      WpPipewireObject *node = g_value_get_object (&node_val);
-      g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (node);
-      guint32 node_id = wp_proxy_get_bound_id (WP_PROXY (node));
-      GVariantBuilder b;
-      GVariant *volume_dict;
-      gboolean success = FALSE;
-
       if (g_cancellable_is_cancelled (priv->cancellable))
         break;
 
-      g_variant_builder_init (&b, G_VARIANT_TYPE_VARDICT);
-      g_variant_builder_add (&b, "{sv}", "mute",
-                             g_variant_new_boolean (want_mute));
-      volume_dict = g_variant_builder_end (&b);
-
-      g_signal_emit_by_name (mixer, "set-volume", node_id, volume_dict, &success);
-      if (!success) {
-        g_warning ("Could not mute source %s\n",
-                   wp_properties_get (props, "node.name"));
-      }
+      set_source_mute (self, g_value_get_object (&node_val), want_mute);
     }
   }
+}
+
+static void
+cui_audio_handler_wireplumber_mute_mic (CuiAudioHandler *self,
+                                        gboolean want_mute)
+{
+  CuiAudioHandlerWireplumber *wp_self = CUI_AUDIO_HANDLER_WIREPLUMBER (self);
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (wp_self);
+
+  /* kept, so on_node_added can mute the sources a profile switch creates */
+  priv->mic_muted = want_mute;
+  apply_mic_mute (wp_self, want_mute);
 }
 
 /* Moves every device that is in a call to the loudspeaker, or back */
@@ -546,6 +582,11 @@ cui_audio_handler_wireplumber_enable_call_mode (CuiAudioHandler *self,
   priv->speaker_on = FALSE;
   restore_default_sink (wp_self);
 
+  if (priv->mic_muted) {
+    priv->mic_muted = FALSE;
+    apply_mic_mute (wp_self, FALSE);
+  }
+
   if (priv->device_mgr) {
     g_autoptr (WpIterator) dev_iter = wp_object_manager_new_iterator (priv->device_mgr);
     g_auto (GValue) val = G_VALUE_INIT;
@@ -577,6 +618,7 @@ cui_audio_handler_wireplumber_dispose (GObject *object)
 
   priv->pending_speaker_switch = FALSE;
   priv->speaker_on = FALSE;
+  priv->mic_muted = FALSE;
   g_clear_pointer (&priv->saved_default_sink, g_free);
 
   g_clear_object (&priv->device_mgr);
