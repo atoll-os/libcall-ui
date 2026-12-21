@@ -29,6 +29,9 @@ typedef struct
   WpObjectManager *node_mgr;
   /* the device list is known, profiles can be read and set */
   gboolean devices_ready;
+  /* the node list is known and the mixer plugin is loaded: sources can be muted */
+  gboolean nodes_ready;
+  gboolean mixer_ready;
   /* the speaker was asked for before the device list was known */
   gboolean pending_speaker_switch;
   gboolean pending_want_speaker;
@@ -52,10 +55,17 @@ G_DEFINE_TYPE_WITH_CODE (
         G_ADD_PRIVATE (CuiAudioHandlerWireplumber))
 
 static void
+replay_mic_mute (CuiAudioHandlerWireplumber *self);
+
+static void
 on_mixer_api_loaded (GObject *source_object, GAsyncResult *res,
                      gpointer data)
 {
   WpCore *core = WP_CORE (source_object);
+  /* the reference taken for this call */
+  g_autoptr (CuiAudioHandlerWireplumber) self = data;
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
   g_autoptr (GError) error = NULL;
 
   if (!wp_core_load_component_finish (core, res, &error)) {
@@ -63,7 +73,14 @@ on_mixer_api_loaded (GObject *source_object, GAsyncResult *res,
       return;
     g_warning ("Could not load mixer-api plugin for WirePlumber: %s",
                error->message);
+    return;
   }
+
+  if (priv->cancellable == NULL || g_cancellable_is_cancelled (priv->cancellable))
+    return;
+
+  priv->mixer_ready = TRUE;
+  replay_mic_mute (self);
 }
 
 static void
@@ -337,6 +354,12 @@ set_source_mute (CuiAudioHandlerWireplumber *self,
   GVariantBuilder b;
   gboolean success = FALSE;
 
+  if (!priv->mixer_ready) {
+    /* replay_mic_mute () does it when the plugin is loaded */
+    g_debug ("The mixer-api plugin is not loaded yet");
+    return;
+  }
+
   mixer = wp_plugin_find (priv->wp_core, "mixer-api");
   if (!mixer) {
     g_warning ("Could not find mixer-api plugin for WirePlumber");
@@ -478,6 +501,21 @@ apply_mic_mute (CuiAudioHandlerWireplumber *self, gboolean want_mute)
   }
 }
 
+/*
+ * A mute asked for before WirePlumber was ready (devices, nodes and the mixer
+ * plugin arrive one after the other) is done when the last of them is there.
+ */
+static void
+replay_mic_mute (CuiAudioHandlerWireplumber *self)
+{
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+
+  if (priv->mic_muted && priv->devices_ready && priv->nodes_ready &&
+      priv->mixer_ready)
+    apply_mic_mute (self, TRUE);
+}
+
 static void
 cui_audio_handler_wireplumber_mute_mic (CuiAudioHandler *self,
                                         gboolean want_mute)
@@ -555,11 +593,23 @@ on_devices_installed (WpObjectManager *device_mgr, gpointer data)
       cui_audio_handler_wireplumber_get_instance_private (self);
 
   priv->devices_ready = TRUE;
+  replay_mic_mute (self);
 
   if (priv->pending_speaker_switch && !g_cancellable_is_cancelled (priv->cancellable)) {
     priv->pending_speaker_switch = FALSE;
     apply_speaker (self, priv->pending_want_speaker);
   }
+}
+
+static void
+on_nodes_installed (WpObjectManager *node_mgr, gpointer data)
+{
+  CuiAudioHandlerWireplumber *self = CUI_AUDIO_HANDLER_WIREPLUMBER (data);
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+
+  priv->nodes_ready = TRUE;
+  replay_mic_mute (self);
 }
 
 static void
@@ -662,7 +712,8 @@ cui_audio_handler_wireplumber_init (CuiAudioHandlerWireplumber *self)
 
   wp_core_load_component (priv->wp_core, "libwireplumber-module-mixer-api",
                           "module", NULL, "mixer-api", priv->cancellable,
-                          (GAsyncReadyCallback) on_mixer_api_loaded, NULL);
+                          (GAsyncReadyCallback) on_mixer_api_loaded,
+                          g_object_ref (self));
   wp_core_load_component (
       priv->wp_core, "libwireplumber-module-default-nodes-api", "module", NULL,
       "default-nodes-api", priv->cancellable,
@@ -680,6 +731,8 @@ cui_audio_handler_wireplumber_init (CuiAudioHandlerWireplumber *self)
   wp_object_manager_add_interest (priv->node_mgr, WP_TYPE_NODE, NULL);
   wp_object_manager_request_object_features (priv->node_mgr, WP_TYPE_NODE,
                                              WP_OBJECT_FEATURES_ALL);
+  g_signal_connect_object (priv->node_mgr, "installed",
+                           G_CALLBACK (on_nodes_installed), self, 0);
   g_signal_connect_object (priv->node_mgr, "object-added",
                            G_CALLBACK (on_node_added), self, 0);
   wp_core_install_object_manager (priv->wp_core, priv->node_mgr);
