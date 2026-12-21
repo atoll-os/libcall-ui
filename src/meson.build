@@ -49,7 +49,7 @@ call_ui_public_sources = files(
 )
 
 if libwireplumber_dep.found()
-  call_ui_public_sources += files('cui-audio-handler-wireplumber.c')
+  call_ui_public_sources += files('cui-audio-handler-wireplumber.c', 'cui-audio-profile-pod.c', 'cui-audio-profile-pod.h')
 endif
 
 call_ui_sources = [

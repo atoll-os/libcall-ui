@@ -66,4 +66,14 @@ test ('call', call_test, env: test_env)
 
 test ('audio-routing', routing_test, env: test_env)
 
+if libwireplumber_dep.found()
+  pod_test = executable('audio-profile-pod', 'test-audio-profile-pod.c',
+                 pie: true,
+                 link_with : call_ui_lib,
+                 dependencies : libcall_ui_dep,
+                 include_directories : [src_inc, tests_inc]
+  )
+  test ('audio-profile-pod', pod_test, env: test_env)
+endif
+
 endif
