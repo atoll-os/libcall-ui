@@ -25,18 +25,25 @@ this is tested on a phone yet; the tests below run without one.
 | `36ee25f` wireplumber: do a mic mute asked for too early | Atoll | |
 | `4b82cb1` config: define HAVE_WIREPLUMBER in cui-config.h | Atoll | without it `cui_init ()` never took the WirePlumber handler; the pod test fails to compile without it |
 | `1ab2f5a` wireplumber: keep a sink chosen during the call | Atoll | a headset that connects in the call keeps the output |
+| `fe3a02b` keypad: Use the whole width | Atoll | |
+| `6b54eda` call: Hold a call, and say that something failed | Atoll | the interface for hold and for errors |
+| `69d2053` audio-handler: Know the state and the outputs | Atoll | |
+| `982186c` Add a slider to answer or decline a call | Atoll | |
+| `63e0908` call-display: Make it fit a phone | Atoll | hang up is inside of the window at every size; `tests/test-display.c` |
+| `a0cbd74` po: German for the new call display | Atoll | |
 
 ## What is not covered
 
 - Calls that are not cellular (SIP): the handler only switches a card that is in a Voice Call profile,
   and WirePlumber only puts a card there for a modem call. The speaker button does nothing for them
   with this handler (callaudiod's did switch the sink port).
-- Two calls at once: mute and speaker are state of the handler, not of one call; the end of one call
-  clears them.
+- Two calls at once: mute and speaker are state of the handler, not of one call; every display shows the
+  same, and the end of the last call clears them.
 - No test runs the device and node handling: it needs a WirePlumber daemon with a card that has Voice
   Call profiles.
 
 ## Tests
 
 `meson test -C build`: `audio-routing` (profile choice, WirePlumber version check) always,
-`audio-profile-pod` when WirePlumber is built in.
+`audio-profile-pod` when WirePlumber is built in. `display` (needs a display server) has the slider, a hang-up
+that fails, and the outputs.
