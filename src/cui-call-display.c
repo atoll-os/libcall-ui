@@ -13,7 +13,9 @@
 #include "cui-config.h"
 
 #include "cui-call-display.h"
+#include "cui-answer-slider-private.h"
 #include "cui-encryption-indicator-priv.h"
+#include "cui-keypad.h"
 
 #include "cui-call.h"
 #include "cui-main.h"
@@ -25,9 +27,8 @@
 
 #define IS_NULL_OR_EMPTY(x)  ((x) == NULL || (x)[0] == '\0')
 
-#define ADW_AVATAR_SIZE_BIG 160
-#define ADW_AVATAR_SIZE_DEFAULT 80
-#define ADW_CSS_CLASS_DESTRUCTIVE_ACTION "destructive-action"
+#define ADW_AVATAR_SIZE_BIG 128
+#define ADW_AVATAR_SIZE_DEFAULT 96
 
 /**
  * CuiCallDisplay:
@@ -44,41 +45,192 @@ enum {
 };
 static GParamSpec *props[PROP_LAST_PROP];
 
+typedef enum {
+  CALL_AUDIO_NONE,
+  CALL_AUDIO_MODEM,
+  CALL_AUDIO_OTHER,
+} CallAudio;
+
 struct _CuiCallDisplay {
   AdwBin                  parent_instance;
 
-  GtkOverlay             *overlay;
-
   CuiCall                *call;
+
+  GtkWidget              *breakpoint_bin;
+  AdwBreakpoint          *snug_breakpoint;
+  AdwBreakpoint          *short_breakpoint;
+  AdwBreakpoint          *wide_breakpoint;
+  GtkBox                 *main_box;
+  GtkWidget              *info_scroller;
+  GtkWidget              *panel;
 
   AdwAvatar              *avatar;
   GtkLabel               *primary_contact_info;
   GtkLabel               *secondary_contact_info;
   GtkLabel               *status;
+  GtkLabel               *message;
 
-  GtkBox                 *controls;
-  GtkBox                 *gsm_controls;
-  GtkBox                 *general_controls;
+  GtkStack               *controls;
+  GtkGrid                *toggles;
   GtkToggleButton        *speaker;
+  GtkMenuButton          *output;
+  GtkImage               *output_icon;
+  GtkLabel               *output_label;
+  GtkPopover             *output_popover;
+  GtkBox                 *output_list;
   GtkToggleButton        *mute;
+  GtkImage               *mute_icon;
+  GtkToggleButton        *hold;
   GtkButton              *hang_up;
-  GtkButton              *answer;
+  GtkLabel               *hang_up_label;
+  CuiAnswerSlider        *slider;
   CuiEncryptionIndicator *encryption_indicator;
 
-  GCancellable           *cancel;
-  GtkRevealer            *dial_pad_revealer;
   GtkToggleButton        *dial_pad;
   GtkEntry               *keypad_entry;
+  CuiKeypad              *keypad;
 
   GBinding               *dtmf_bind;
   GBinding               *avatar_icon_bind;
   GBinding               *encryption_bind;
 
-  gboolean                needs_cam_reset; /* cam = Call Audio Mode */
-  gboolean                update_status_time;
+  gboolean                is_snug;  /* enough height, but not for everything */
+  gboolean                is_short; /* little height */
+  gboolean                is_wide;  /* a phone on its side */
+  CallAudio               audio;    /* what the audio handler knows of this call */
+  gboolean                accepting;
+  gint64                  hang_up_time; /* when the user asked, 0 if not */
+  guint                   timeout_id;
 };
 
 G_DEFINE_TYPE (CuiCallDisplay, cui_call_display, ADW_TYPE_BIN);
+
+
+/* How long to wait for the network before the user is told that nothing happened */
+#define OPERATION_TIMEOUT_MS 5000
+/* Presses in a row are one press */
+#define HANG_UP_REPEAT (G_TIME_SPAN_SECOND)
+
+static void on_call_state_changed (CuiCallDisplay *self, GParamSpec *pspec, CuiCall *call);
+
+
+static void
+set_css_class (CuiCallDisplay *self,
+               const char     *name,
+               gboolean        set)
+{
+  if (set)
+    gtk_widget_add_css_class (GTK_WIDGET (self), name);
+  else
+    gtk_widget_remove_css_class (GTK_WIDGET (self), name);
+}
+
+
+/* What is shown where: the only place that decides it, from the call's state and the space */
+static void
+update_layout (CuiCallDisplay *self)
+{
+  CuiCallState state = self->call ? cui_call_get_state (self->call) : CUI_CALL_STATE_UNKNOWN;
+  gboolean ongoing = state == CUI_CALL_STATE_ACTIVE ||
+                     state == CUI_CALL_STATE_HELD ||
+                     state == CUI_CALL_STATE_CALLING;
+  gboolean slider = state == CUI_CALL_STATE_INCOMING && !self->accepting && !self->hang_up_time;
+  gboolean keypad = ongoing && gtk_toggle_button_get_active (self->dial_pad);
+  gboolean dense = self->is_snug || self->is_short || self->is_wide;
+  gboolean info = self->is_wide || !(self->is_short && keypad);
+
+  gtk_orientable_set_orientation (GTK_ORIENTABLE (self->main_box),
+                                  self->is_wide ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
+  gtk_box_set_homogeneous (self->main_box, self->is_wide);
+  gtk_widget_set_valign (self->panel, self->is_wide ? GTK_ALIGN_FILL : GTK_ALIGN_END);
+
+  set_css_class (self, "dense", dense);
+  set_css_class (self, "short", self->is_short);
+
+  cui_keypad_set_letters_visible (self->keypad, !dense);
+
+  /* the dial pad needs the room: first the picture goes, then the name */
+  gtk_widget_set_visible (GTK_WIDGET (self->avatar),
+                          self->is_wide || (!self->is_short && !keypad) ||
+                          (state == CUI_CALL_STATE_INCOMING && !self->is_short));
+  gtk_widget_set_visible (self->info_scroller, info);
+  gtk_widget_set_vexpand (self->panel, !info);
+  adw_avatar_set_size (self->avatar,
+                       state == CUI_CALL_STATE_INCOMING && !self->is_wide ?
+                       ADW_AVATAR_SIZE_BIG : ADW_AVATAR_SIZE_DEFAULT);
+  gtk_widget_set_visible (GTK_WIDGET (self->secondary_contact_info),
+                          !self->is_short &&
+                          *gtk_label_get_label (self->secondary_contact_info));
+  gtk_widget_set_visible (GTK_WIDGET (self->encryption_indicator),
+                          !self->is_short &&
+                          (self->call == NULL || cui_call_get_call_type (self->call) != CUI_CALL_TYPE_CELLULAR));
+
+  gtk_widget_set_visible (GTK_WIDGET (self->controls), ongoing);
+  gtk_stack_set_visible_child_name (self->controls, keypad ? "keypad" : "toggles");
+
+  gtk_widget_set_visible (GTK_WIDGET (self->slider), slider);
+  gtk_widget_set_visible (GTK_WIDGET (self->hang_up), !slider);
+}
+
+
+static void
+show_message (CuiCallDisplay *self,
+              const char     *message)
+{
+  gtk_label_set_label (self->message, message ?: "");
+  gtk_widget_set_visible (GTK_WIDGET (self->message), message != NULL);
+}
+
+
+/* The buttons as they are when nothing is under way */
+static void
+reset_operation (CuiCallDisplay *self)
+{
+  g_clear_handle_id (&self->timeout_id, g_source_remove);
+  self->accepting = FALSE;
+  self->hang_up_time = 0;
+  gtk_label_set_label (self->hang_up_label, _("Hang up"));
+  cui_answer_slider_reset (self->slider);
+}
+
+
+static void
+operation_failed (CuiCallDisplay *self,
+                  const char     *message)
+{
+  reset_operation (self);
+  /* the status said what was under way */
+  if (self->call)
+    on_call_state_changed (self, NULL, self->call);
+  show_message (self, message);
+}
+
+
+static gboolean
+on_operation_timeout (gpointer data)
+{
+  CuiCallDisplay *self = CUI_CALL_DISPLAY (data);
+  gboolean hanging_up = self->hang_up_time != 0;
+
+  self->timeout_id = 0;
+  operation_failed (self,
+                    hanging_up ? _("The call has not ended. Try again.")
+                               : _("The call was not answered. Try again."));
+
+  return G_SOURCE_REMOVE;
+}
+
+
+static void
+start_operation (CuiCallDisplay *self,
+                 const char     *status)
+{
+  show_message (self, NULL);
+  gtk_label_set_label (self->status, status);
+  g_clear_handle_id (&self->timeout_id, g_source_remove);
+  self->timeout_id = g_timeout_add (OPERATION_TIMEOUT_MS, on_operation_timeout, self);
+  update_layout (self);
+}
 
 
 static void
@@ -86,11 +238,11 @@ on_answer_clicked (CuiCallDisplay *self)
 {
   g_return_if_fail (CUI_IS_CALL_DISPLAY (self));
 
-  self->update_status_time = FALSE;
-  gtk_label_set_label (self->status,
-                       _("Accepting call…"));
+  if (!self->call || self->accepting)
+    return;
 
-  gtk_widget_set_sensitive (GTK_WIDGET (self->answer), FALSE);
+  self->accepting = TRUE;
+  start_operation (self, _("Accepting call…"));
 
   cui_call_accept (self->call);
 }
@@ -99,15 +251,42 @@ on_answer_clicked (CuiCallDisplay *self)
 static void
 on_hang_up_clicked (CuiCallDisplay *self)
 {
+  gint64 now = g_get_monotonic_time ();
+
   g_return_if_fail (CUI_IS_CALL_DISPLAY (self));
 
-  self->update_status_time = FALSE;
-  gtk_label_set_label (self->status,
-                       _("Hanging up…"));
+  /* The button is never insensitive while there is a call: hanging up can always be asked for again */
+  if (!self->call || (self->hang_up_time && now - self->hang_up_time < HANG_UP_REPEAT))
+    return;
 
-  gtk_widget_set_sensitive (GTK_WIDGET (self->hang_up), FALSE);
+  self->accepting = FALSE;
+  self->hang_up_time = now;
+  gtk_label_set_label (self->hang_up_label, _("Hanging up…"));
+  start_operation (self, _("Hanging up…"));
 
   cui_call_hang_up (self->call);
+}
+
+
+static void
+on_operation_failed (CuiCallDisplay *self,
+                     const char     *message)
+{
+  g_debug ("Operation failed: %s", message);
+  operation_failed (self, message);
+}
+
+
+/* Sets a toggle to what is the case, without asking for it again */
+static void
+sync_toggle (CuiCallDisplay  *self,
+             GtkToggleButton *toggle,
+             gpointer         handler,
+             gboolean         active)
+{
+  g_signal_handlers_block_by_func (toggle, handler, self);
+  gtk_toggle_button_set_active (toggle, active);
+  g_signal_handlers_unblock_by_func (toggle, handler, self);
 }
 
 
@@ -115,6 +294,11 @@ static void
 hold_toggled_cb (GtkToggleButton *togglebutton,
                  CuiCallDisplay  *self)
 {
+  if (!self->call || !cui_call_get_can_hold (self->call))
+    return;
+
+  show_message (self, NULL);
+  cui_call_set_hold (self->call, gtk_toggle_button_get_active (togglebutton));
 }
 
 
@@ -150,16 +334,220 @@ speaker_toggled_cb (GtkToggleButton *togglebutton,
 
 
 static void
-add_call_clicked_cb (GtkButton      *button,
-                     CuiCallDisplay *self)
+output_clicked_cb (CuiCallDisplay *self,
+                   GtkWidget      *row)
 {
+  g_autofree char *id = g_strdup (g_object_get_data (G_OBJECT (row), "output-id"));
+
+  /* the selection makes a new list */
+  gtk_popover_popdown (self->output_popover);
+  cui_audio_handler_select_output (cui_get_default_audio_handler (), id);
+}
+
+
+static const char *
+output_icon_name (CuiAudioOutputKind kind)
+{
+  switch (kind) {
+  case CUI_AUDIO_OUTPUT_SPEAKER:
+    return "audio-volume-high-symbolic";
+  case CUI_AUDIO_OUTPUT_HEADSET:
+    return "audio-headset-symbolic";
+  case CUI_AUDIO_OUTPUT_EARPIECE:
+  default:
+    return "call-start-symbolic";
+  }
+}
+
+
+static const char *
+output_name (CuiAudioOutputKind kind)
+{
+  switch (kind) {
+  case CUI_AUDIO_OUTPUT_SPEAKER:
+    return _("Speaker");
+  case CUI_AUDIO_OUTPUT_HEADSET:
+    return _("Headset");
+  case CUI_AUDIO_OUTPUT_EARPIECE:
+  default:
+    return _("Phone");
+  }
+}
+
+
+static GtkWidget *
+output_row_new (CuiCallDisplay *self,
+                CuiAudioOutput *output)
+{
+  GtkWidget *row = gtk_button_new ();
+  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 12);
+  GtkWidget *label = gtk_label_new (output_name (output->kind));
+  GtkWidget *check = gtk_image_new_from_icon_name ("object-select-symbolic");
+
+  gtk_widget_set_hexpand (label, TRUE);
+  gtk_label_set_xalign (GTK_LABEL (label), 0);
+  gtk_widget_set_opacity (check, output->active ? 1 : 0);
+  gtk_box_append (GTK_BOX (box), gtk_image_new_from_icon_name (output_icon_name (output->kind)));
+  gtk_box_append (GTK_BOX (box), label);
+  gtk_box_append (GTK_BOX (box), check);
+  gtk_button_set_child (GTK_BUTTON (row), box);
+  gtk_widget_set_size_request (row, 200, 48);
+  gtk_widget_add_css_class (row, "flat");
+  gtk_accessible_update_state (GTK_ACCESSIBLE (row),
+                               GTK_ACCESSIBLE_STATE_PRESSED,
+                               output->active ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE,
+                               -1);
+  g_object_set_data_full (G_OBJECT (row), "output-id", g_strdup (output->id), g_free);
+  g_signal_connect_swapped (row, "clicked", G_CALLBACK (output_clicked_cb), self);
+
+  return row;
+}
+
+
+/* The microphone and the output are the same for all calls: show what the handler says */
+static void
+on_audio_changed (CuiCallDisplay *self)
+{
+  CuiAudioHandler *handler = cui_get_default_audio_handler ();
+  g_autoptr (GPtrArray) outputs = NULL;
+  gboolean headset = FALSE;
+  gboolean muted;
+  GtkWidget *child;
+
+  if (!handler)
+    return;
+
+  muted = cui_audio_handler_get_mic_muted (handler);
+  sync_toggle (self, self->mute, mute_toggled_cb, muted);
+  gtk_image_set_from_icon_name (self->mute_icon,
+                                muted ? "microphone-disabled-symbolic"
+                                      : "microphone-sensitivity-high-symbolic");
+  sync_toggle (self, self->speaker, speaker_toggled_cb,
+               cui_audio_handler_get_speaker (handler));
+
+  while ((child = gtk_widget_get_first_child (GTK_WIDGET (self->output_list))))
+    gtk_box_remove (self->output_list, child);
+
+  outputs = cui_audio_handler_get_outputs (handler);
+  for (guint i = 0; i < outputs->len; i++) {
+    CuiAudioOutput *output = g_ptr_array_index (outputs, i);
+
+    headset |= output->kind == CUI_AUDIO_OUTPUT_HEADSET;
+    gtk_box_append (self->output_list, output_row_new (self, output));
+    if (output->active) {
+      gtk_image_set_from_icon_name (self->output_icon, output_icon_name (output->kind));
+      gtk_label_set_label (self->output_label, output_name (output->kind));
+    }
+  }
+
+  /* earpiece and loudspeaker are a switch; with a headset there is something to choose */
+  headset = headset && outputs->len > 1;
+  gtk_widget_set_visible (GTK_WIDGET (self->output), headset);
+  gtk_widget_set_visible (GTK_WIDGET (self->speaker), !headset);
+}
+
+
+static void
+dial_pad_toggled_cb (GtkToggleButton *togglebutton,
+                     CuiCallDisplay  *self)
+{
+  update_layout (self);
+
+  if (gtk_toggle_button_get_active (togglebutton))
+    gtk_widget_grab_focus (GTK_WIDGET (self->keypad_entry));
 }
 
 
 static void
 hide_dial_pad_clicked_cb (CuiCallDisplay *self)
 {
-  gtk_revealer_set_reveal_child (self->dial_pad_revealer, FALSE);
+  gtk_toggle_button_set_active (self->dial_pad, FALSE);
+}
+
+
+static gboolean
+on_escape (GtkWidget *widget,
+           GVariant  *args,
+           gpointer   data)
+{
+  CuiCallDisplay *self = CUI_CALL_DISPLAY (widget);
+
+  if (!gtk_toggle_button_get_active (self->dial_pad))
+    return FALSE;
+
+  gtk_toggle_button_set_active (self->dial_pad, FALSE);
+  return TRUE;
+}
+
+
+/* Tells the audio handler which kind of call the display has, as long as the call lasts */
+static void
+set_audio (CuiCallDisplay *self,
+           CallAudio       audio)
+{
+  CuiAudioHandler *handler = cui_get_default_audio_handler ();
+  CallAudio old = self->audio;
+
+  if (old == audio)
+    return;
+
+  self->audio = audio;
+  if (!handler)
+    return;
+
+  /* the new one first, else the last call would seem to be over */
+  if (audio != CALL_AUDIO_NONE)
+    cui_audio_handler_add_call (handler, audio == CALL_AUDIO_MODEM);
+  if (old != CALL_AUDIO_NONE)
+    cui_audio_handler_remove_call (handler, old == CALL_AUDIO_MODEM);
+}
+
+
+static void
+on_snug_apply (CuiCallDisplay *self)
+{
+  self->is_snug = TRUE;
+  update_layout (self);
+}
+
+
+static void
+on_snug_unapply (CuiCallDisplay *self)
+{
+  self->is_snug = FALSE;
+  update_layout (self);
+}
+
+
+static void
+on_short_apply (CuiCallDisplay *self)
+{
+  self->is_short = TRUE;
+  update_layout (self);
+}
+
+
+static void
+on_short_unapply (CuiCallDisplay *self)
+{
+  self->is_short = FALSE;
+  update_layout (self);
+}
+
+
+static void
+on_wide_apply (CuiCallDisplay *self)
+{
+  self->is_wide = TRUE;
+  update_layout (self);
+}
+
+
+static void
+on_wide_unapply (CuiCallDisplay *self)
+{
+  self->is_wide = FALSE;
+  update_layout (self);
 }
 
 
@@ -181,11 +569,12 @@ set_pretty_time (CuiCallDisplay *self)
 
 static void
 on_call_state_changed (CuiCallDisplay *self,
-                       GParamSpec     *psepc,
+                       GParamSpec     *pspec,
                        CuiCall        *call)
 {
   CuiCallState state;
-  CuiAudioHandler *handler;
+  GtkLayoutChild *dial_pad_layout;
+  gboolean can_hold;
 
   g_return_if_fail (CUI_IS_CALL_DISPLAY (self));
   g_return_if_fail (CUI_IS_CALL (call));
@@ -196,80 +585,52 @@ on_call_state_changed (CuiCallDisplay *self,
            call,
            cui_call_state_to_string (state));
 
-  handler = cui_get_default_audio_handler ();
+  /* A new state is the answer to what was asked for, except for the end of the call: a call that
+   * starts to ring while it is hung up is not hung up */
+  if (!self->hang_up_time || state == CUI_CALL_STATE_DISCONNECTED) {
+    reset_operation (self);
+    show_message (self, NULL);
+  }
 
-  /* if the state changed than the call must be responsive */
-  self->update_status_time = TRUE;
-  gtk_widget_set_sensitive (GTK_WIDGET (self->answer), TRUE);
-  gtk_widget_set_sensitive (GTK_WIDGET (self->hang_up), TRUE);
-
-  /* Widgets and call audio mode*/
   switch (state)
   {
-  case CUI_CALL_STATE_INCOMING:
-    adw_avatar_set_size (self->avatar, ADW_AVATAR_SIZE_BIG);
-
-    gtk_widget_set_visible (GTK_WIDGET (self->controls), false);
-    gtk_widget_set_visible (GTK_WIDGET (self->answer), true);
-    gtk_widget_remove_css_class(GTK_WIDGET (self->hang_up), ADW_CSS_CLASS_DESTRUCTIVE_ACTION);
-    break;
-
   case CUI_CALL_STATE_ACTIVE:
-    adw_avatar_set_size (self->avatar, ADW_AVATAR_SIZE_DEFAULT);
-    G_GNUC_FALLTHROUGH;
-
   case CUI_CALL_STATE_CALLING:
   case CUI_CALL_STATE_HELD:
-    gtk_widget_add_css_class
-      (GTK_WIDGET (self->hang_up), ADW_CSS_CLASS_DESTRUCTIVE_ACTION);
-    gtk_widget_set_visible (GTK_WIDGET (self->answer), false);
-    gtk_widget_set_visible (GTK_WIDGET (self->controls), true);
-
-    gtk_widget_set_visible
-      (GTK_WIDGET (self->gsm_controls),
-      state != CUI_CALL_STATE_CALLING);
-
-    /* TODO: remove CUI_CALL_TYPE_UNKNOWN when all library users are recent enough */
-    if (cui_call_get_call_type (call) == CUI_CALL_TYPE_CELLULAR ||
-        cui_call_get_call_type (call) == CUI_CALL_TYPE_UNKNOWN) {
-      if (handler &&
-          cui_call_get_call_type (call) == CUI_CALL_TYPE_CELLULAR) {
-        cui_audio_handler_enable_call_mode (handler, TRUE);
-      }
-      self->needs_cam_reset = TRUE;
-    }
+    set_audio (self, cui_call_get_call_type (call) == CUI_CALL_TYPE_CELLULAR ? CALL_AUDIO_MODEM
+                                                                             : CALL_AUDIO_OTHER);
     break;
 
   case CUI_CALL_STATE_DISCONNECTED:
-    if (self->needs_cam_reset && handler) {
-      cui_audio_handler_enable_call_mode (handler, FALSE);
-    }
+    set_audio (self, CALL_AUDIO_NONE);
     gtk_widget_set_sensitive (GTK_WIDGET (self), FALSE);
     break;
 
-  case CUI_CALL_STATE_UNKNOWN:
-  default:
-    g_warn_if_reached ();
-  }
-
-  /* Status text */
-  switch (state)
-  {
-  case CUI_CALL_STATE_ACTIVE:
-    set_pretty_time (self);
-    break;
-
   case CUI_CALL_STATE_INCOMING:
-  case CUI_CALL_STATE_CALLING:
-  case CUI_CALL_STATE_HELD:
-  case CUI_CALL_STATE_DISCONNECTED:
-    gtk_label_set_label (self->status, cui_call_state_to_string (state));
+    set_audio (self, CALL_AUDIO_NONE);
     break;
 
   case CUI_CALL_STATE_UNKNOWN:
   default:
     g_warn_if_reached ();
   }
+
+  can_hold = cui_call_get_can_hold (call);
+  gtk_widget_set_visible (GTK_WIDGET (self->hold), can_hold);
+  gtk_widget_set_sensitive (GTK_WIDGET (self->hold), state != CUI_CALL_STATE_CALLING);
+  sync_toggle (self, self->hold, hold_toggled_cb, state == CUI_CALL_STATE_HELD);
+  dial_pad_layout = gtk_layout_manager_get_layout_child (gtk_widget_get_layout_manager (GTK_WIDGET (self->toggles)),
+                                                         GTK_WIDGET (self->dial_pad));
+  gtk_grid_layout_child_set_column_span (GTK_GRID_LAYOUT_CHILD (dial_pad_layout), can_hold ? 1 : 2);
+
+  if (!self->hang_up_time) {
+    if (state == CUI_CALL_STATE_ACTIVE)
+      set_pretty_time (self);
+    else
+      gtk_label_set_label (self->status, cui_call_state_to_string (state));
+  }
+
+  update_layout (self);
 }
 
 
@@ -300,6 +661,7 @@ on_update_contact_information (CuiCallDisplay *self)
     gtk_label_set_label (self->primary_contact_info, number);
     gtk_label_set_label (self->secondary_contact_info, "");
   }
+  update_layout (self);
 
   adw_avatar_set_text (self->avatar, display_name);
   adw_avatar_set_show_initials (self->avatar, show_initials);
@@ -323,20 +685,12 @@ on_time_updated (CuiCallDisplay *self)
 
   /* We don't want to overwrite the status text if there
    * is an unfinished operation */
-  if (!self->update_status_time)
+  if (self->hang_up_time || self->accepting)
     return;
 
-  set_pretty_time (self);
-}
-
-
-static void
-on_dialpad_revealed (CuiCallDisplay *self)
-{
-  g_assert (CUI_IS_CALL_DISPLAY (self));
-
-  if (gtk_revealer_get_child_revealed (self->dial_pad_revealer))
-    gtk_widget_grab_focus (GTK_WIDGET (self->keypad_entry));
+  /* "Call held" says more than how long */
+  if (state == CUI_CALL_STATE_ACTIVE)
+    set_pretty_time (self);
 }
 
 
@@ -347,19 +701,15 @@ reset_ui (CuiCallDisplay *self)
 
   g_debug ("Resetting UI");
 
-  self->update_status_time = TRUE;
+  reset_operation (self);
+  show_message (self, NULL);
   adw_avatar_set_custom_image (self->avatar, NULL);
   adw_avatar_set_text (self->avatar, "");
-  adw_avatar_set_size (self->avatar, ADW_AVATAR_SIZE_DEFAULT);
   gtk_label_set_label (self->primary_contact_info, "");
   gtk_label_set_label (self->secondary_contact_info, "");
   gtk_label_set_label (self->status, "");
-  gtk_widget_set_visible (GTK_WIDGET (self->answer), true);
-  gtk_widget_set_visible (GTK_WIDGET (self->hang_up), true);
-  gtk_widget_set_visible (GTK_WIDGET (self->controls), true);
-  gtk_widget_set_visible (GTK_WIDGET (self->gsm_controls), true);
-  gtk_widget_set_sensitive (GTK_WIDGET (self->answer), TRUE);
-  gtk_widget_set_sensitive (GTK_WIDGET (self->hang_up), TRUE);
+  gtk_toggle_button_set_active (self->dial_pad, FALSE);
+  update_layout (self);
 }
 
 
@@ -375,7 +725,9 @@ on_call_unrefed (CuiCallDisplay *self,
   self->dtmf_bind = NULL;
   self->avatar_icon_bind = NULL;
   self->encryption_bind = NULL;
+  set_audio (self, CALL_AUDIO_NONE);
   reset_ui (self);
+  gtk_widget_set_sensitive (GTK_WIDGET (self), FALSE);
   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_CALL]);
 }
 
@@ -418,20 +770,6 @@ cui_call_display_set_property (GObject      *object,
 
 
 static void
-cui_call_display_constructed (GObject *object)
-{
-  CuiCallDisplay *self = CUI_CALL_DISPLAY (object);
-
-  G_OBJECT_CLASS (cui_call_display_parent_class)->constructed (object);
-
-  g_signal_connect_swapped (self->dial_pad_revealer,
-                            "notify::child-revealed",
-                            G_CALLBACK (on_dialpad_revealed),
-                            self);
-}
-
-
-static void
 block_delete_cb (GtkWidget *widget)
 {
   g_signal_stop_emission_by_name (widget, "delete-text");
@@ -466,14 +804,16 @@ cui_call_display_dispose (GObject *object)
 {
   CuiCallDisplay *self = CUI_CALL_DISPLAY (object);
 
-  GtkWidget *overlay = GTK_WIDGET (self->overlay);
-
-  g_clear_pointer (&overlay, gtk_widget_unparent);
+  g_clear_handle_id (&self->timeout_id, g_source_remove);
+  set_audio (self, CALL_AUDIO_NONE);
 
   if (self->call) {
     g_object_weak_unref (G_OBJECT (self->call), (GWeakNotify) on_call_unrefed, self);
+    g_signal_handlers_disconnect_by_data (self->call, self);
     self->call = NULL;
   }
+
+  adw_bin_set_child (ADW_BIN (self), NULL);
 
   G_OBJECT_CLASS (cui_call_display_parent_class)->dispose (object);
 }
@@ -488,7 +828,6 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
   object_class->get_property = cui_call_display_get_property;
   object_class->set_property = cui_call_display_set_property;
 
-  object_class->constructed = cui_call_display_constructed;
   object_class->dispose = cui_call_display_dispose;
 
   /**
@@ -506,31 +845,45 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
 
   gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/CallUI/ui/cui-call-display.ui");
-  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, overlay);
-  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, answer);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, avatar);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, breakpoint_bin);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, controls);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, dial_pad);
-  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, dial_pad_revealer);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encryption_indicator);
-  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, general_controls);
-  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, gsm_controls);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hang_up);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hang_up_label);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hold);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, info_scroller);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad_entry);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, main_box);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, message);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, mute);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, mute_icon);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, output);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, output_icon);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, output_label);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, output_list);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, output_popover);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, panel);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, primary_contact_info);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, secondary_contact_info);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, short_breakpoint);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, slider);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, snug_breakpoint);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, speaker);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, status);
-  gtk_widget_class_bind_template_callback (widget_class, add_call_clicked_cb);
-  gtk_widget_class_bind_template_callback (widget_class, block_delete_cb);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, toggles);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, wide_breakpoint);
+  gtk_widget_class_bind_template_callback (widget_class, dial_pad_toggled_cb);
   gtk_widget_class_bind_template_callback (widget_class, hide_dial_pad_clicked_cb);
   gtk_widget_class_bind_template_callback (widget_class, hold_toggled_cb);
-  gtk_widget_class_bind_template_callback (widget_class, insert_text_cb);
   gtk_widget_class_bind_template_callback (widget_class, mute_toggled_cb);
   gtk_widget_class_bind_template_callback (widget_class, on_answer_clicked);
   gtk_widget_class_bind_template_callback (widget_class, on_hang_up_clicked);
   gtk_widget_class_bind_template_callback (widget_class, speaker_toggled_cb);
+
+  gtk_widget_class_add_binding (widget_class, GDK_KEY_Escape, 0, on_escape, NULL);
 
   gtk_widget_class_set_css_name (widget_class, "cui-call-display");
 }
@@ -539,7 +892,24 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
 static void
 cui_call_display_init (CuiCallDisplay *self)
 {
+  CuiAudioHandler *handler = cui_get_default_audio_handler ();
+
   gtk_widget_init_template (GTK_WIDGET (self));
+
+  g_signal_connect_swapped (self->snug_breakpoint, "apply", G_CALLBACK (on_snug_apply), self);
+  g_signal_connect_swapped (self->snug_breakpoint, "unapply", G_CALLBACK (on_snug_unapply), self);
+  g_signal_connect_swapped (self->short_breakpoint, "apply", G_CALLBACK (on_short_apply), self);
+  g_signal_connect_swapped (self->short_breakpoint, "unapply", G_CALLBACK (on_short_unapply), self);
+  g_signal_connect_swapped (self->wide_breakpoint, "apply", G_CALLBACK (on_wide_apply), self);
+  g_signal_connect_swapped (self->wide_breakpoint, "unapply", G_CALLBACK (on_wide_unapply), self);
+
+  if (handler) {
+    g_signal_connect_object (handler, "changed",
+                             G_CALLBACK (on_audio_changed), self,
+                             G_CONNECT_SWAPPED);
+    on_audio_changed (self);
+  }
+  reset_operation (self);
 
   g_signal_connect (gtk_editable_get_delegate (GTK_EDITABLE (self->keypad_entry)),
                             "insert-text",
@@ -564,6 +934,24 @@ cui_call_display_new (CuiCall *call)
   return g_object_new (CUI_TYPE_CALL_DISPLAY,
                        "call", call,
                        NULL);
+}
+
+
+/**
+ * cui_call_display_show_message:
+ * @self: The call display
+ * @message: (nullable): What to tell the user, or %NULL to take a message away
+ *
+ * Shows a message above the button to hang up, until the call's state changes
+ * or the user does something. Use this instead of a toast, which would cover
+ * the button.
+ */
+void
+cui_call_display_show_message (CuiCallDisplay *self, const char *message)
+{
+  g_return_if_fail (CUI_IS_CALL_DISPLAY (self));
+
+  show_message (self, message);
 }
 
 
@@ -607,14 +995,15 @@ cui_call_display_set_call (CuiCallDisplay *self, CuiCall *call)
     g_clear_pointer (&self->encryption_bind, g_binding_unbind);
   }
 
-  self->update_status_time = TRUE;
-  self->needs_cam_reset = FALSE;
+  reset_ui (self);
 
   self->call = call;
   gtk_widget_set_sensitive (GTK_WIDGET (self), !!self->call);
 
   if (self->call == NULL) {
-    reset_ui (self);
+    set_audio (self, CALL_AUDIO_NONE);
+    update_layout (self);
+    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_CALL]);
     return;
   }
 
@@ -637,6 +1026,11 @@ cui_call_display_set_call (CuiCallDisplay *self, CuiCall *call)
 
   g_signal_connect_object (call, "notify::active-time",
                            G_CALLBACK (on_time_updated),
+                           self,
+                           G_CONNECT_SWAPPED);
+
+  g_signal_connect_object (call, "operation-failed",
+                           G_CALLBACK (on_operation_failed),
                            self,
                            G_CONNECT_SWAPPED);
 

@@ -23,5 +23,7 @@ CuiCallDisplay *cui_call_display_new        (CuiCall *call);
 void            cui_call_display_set_call   (CuiCallDisplay *self,
                                              CuiCall        *call);
 CuiCall        *cui_call_display_get_call   (CuiCallDisplay *self);
+void            cui_call_display_show_message (CuiCallDisplay *self,
+                                               const char     *message);
 
 G_END_DECLS

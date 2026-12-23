@@ -4,7 +4,6 @@ cui-keypad .letters { font-size: 70%; }
 
 cui-keypad .symbol { font-size: 160%; }
 
-cui-call-display .image-button,
 cui-keypad > grid > button,
 cui-dialpad .dial-button,
 cui-dialpad .delete-button {
@@ -32,9 +31,34 @@ cui-dialpad      .phone-number-entry {
   font-feature-settings: "tnum";
 }
 
-#cui_call_buttons {
-  font-size: 10pt;
+cui-call-display button.tile,
+cui-call-display menubutton.tile > button {
+  min-height: 48px;
+  padding: 8px;
+  border-radius: 18px;
 }
+
+cui-call-display .tile:checked {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+cui-call-display .hang-up,
+cui-call-display .answer {
+  min-height: 60px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  color: white;
+}
+
+cui-call-display .hang-up { background-color: var(--red-4); }
+cui-call-display .answer { background-color: var(--green-5); }
+
+cui-call-display .hang-up:hover,
+cui-call-display .answer:hover { filter: brightness(1.08); }
+
+cui-call-display .hang-up:active,
+cui-call-display .answer:active { filter: brightness(0.85); }
 
 cui-answer-slider > button { min-width: 84px; padding: 0 4px; transition: transform 150ms ease-out; }
 cui-answer-slider > button.reached { transform: scale(1.12); }
@@ -46,3 +70,13 @@ cui-answer-slider > .handle {
   background-color: var(--card-bg-color);
   box-shadow: 0 0 0 1px var(--card-shade-color), 0 1px 4px 1px var(--card-shade-color);
 }
+
+/* where there is little height: the dial pad, and the toggles */
+cui-call-display.dense cui-keypad .digit { font-size: 140%; }
+/* the +, which is no tone */
+cui-call-display.dense cui-keypad .letters { font-size: 1px; opacity: 0; }
+cui-call-display.dense cui-keypad > grid > button { padding: 0; min-height: 36px; }
+cui-call-display.dense cui-keypad > grid > button > box { margin: 0; }
+
+cui-call-display.short button.tile,
+cui-call-display.short menubutton.tile > button { min-height: 40px; padding: 4px 8px; }
