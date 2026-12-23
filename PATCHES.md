@@ -32,6 +32,8 @@ this is tested on a phone yet; the tests below run without one.
 | `63e0908` call-display: Make it fit a phone | Atoll | hang up is inside of the window at every size; `tests/test-display.c` |
 | `a0cbd74` po: German for the new call display | Atoll | |
 | `8cac85a` answer-slider: Make it fit large text | Atoll | |
+| `70c69bc` dialpad: Notify when the number changes | Atoll | Calls suggests contacts while a number is typed |
+| `5e2a250` dialpad: Fill the width of a phone | Atoll | bigger keys, and not wider than a phone with large text |
 
 ## What is not covered
 

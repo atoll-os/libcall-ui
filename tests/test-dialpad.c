@@ -4,6 +4,41 @@
 #include <gtk/gtk.h>
 
 static void
+on_notify (guint *n)
+{
+  (*n)++;
+}
+
+
+static void
+test_number_changes (void)
+{
+  g_autoptr (CuiDialpad) dialpad = g_object_ref_sink (cui_dialpad_new ());
+  guint n = 0;
+
+  g_signal_connect_swapped (dialpad, "notify::number", G_CALLBACK (on_notify), &n);
+  cui_dialpad_set_number (dialpad, "112");
+  g_assert_cmpint (n, >, 0);
+}
+
+
+/* With large text it is as wide as a phone, not wider */
+static void
+test_large_text (void)
+{
+  g_autoptr (CuiDialpad) dialpad = g_object_ref_sink (cui_dialpad_new ());
+  GtkSettings *settings = gtk_settings_get_default ();
+  int dpi, min;
+
+  g_object_get (settings, "gtk-xft-dpi", &dpi, NULL);
+  g_object_set (settings, "gtk-xft-dpi", 3 * 96 * 1024 / 2, NULL);
+  gtk_widget_measure (GTK_WIDGET (dialpad), GTK_ORIENTATION_HORIZONTAL, -1, &min, NULL, NULL, NULL);
+  g_object_set (settings, "gtk-xft-dpi", dpi, NULL);
+  g_assert_cmpint (min, <=, 360);
+}
+
+
+static void
 test_dialpad (void)
 {
   CuiDialpad *dialpad;
@@ -46,6 +81,8 @@ main (int   argc,
   cui_init (FALSE);
 
   g_test_add_func ("/CallUI/dialpad", test_dialpad);
+  g_test_add_func ("/CallUI/dialpad/number-changes", test_number_changes);
+  g_test_add_func ("/CallUI/dialpad/large-text", test_large_text);
 
   retval = g_test_run ();
 
