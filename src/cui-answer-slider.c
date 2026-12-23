@@ -10,6 +10,7 @@
 
 #include <adwaita.h>
 #include <glib/gi18n-lib.h>
+#include <math.h>
 
 /*
  * CuiAnswerSlider:
@@ -21,9 +22,12 @@
  * With a mouse, a keyboard or a screen reader the buttons are plain buttons.
  */
 
-#define SPACING 6
+/* the hint is not read as a part of the buttons */
+#define SPACING 12
 /* at least, between the handle and a button */
 #define GAP 6
+/* the smallest a word on a button gets, compared to the text size of the system */
+#define MIN_LABEL_SCALE 0.35
 /* how much of the way to a button is enough */
 #define THRESHOLD 0.75
 /* a touch that moves less is a tap */
@@ -58,6 +62,7 @@ struct _CuiAnswerSlider {
   GtkWidget     *tapped;  /* the button of the first tap */
   gint64         tap_time;
   gint64         map_time;
+  gboolean       compact;
 };
 
 G_DEFINE_TYPE (CuiAnswerSlider, cui_answer_slider, GTK_TYPE_WIDGET)
@@ -71,6 +76,14 @@ set_hint (CuiAnswerSlider *self,
     return;
 
   gtk_label_set_label (GTK_LABEL (self->hint), text);
+}
+
+
+/* What sliding does is seen in the buttons and the handle; what a tap does is not */
+static void
+update_hint_visible (CuiAnswerSlider *self)
+{
+  gtk_widget_set_visible (self->hint, !self->compact || self->tapped != NULL);
 }
 
 
@@ -117,6 +130,7 @@ activate (CuiAnswerSlider *self,
           GtkWidget       *button)
 {
   self->tapped = NULL;
+  update_hint_visible (self);
   g_signal_emit (self, signals[button == self->answer ? ANSWER : DECLINE], 0);
 }
 
@@ -208,6 +222,19 @@ cui_answer_slider_drag_end (CuiAnswerSlider *self,
   self->tap_time = time;
   set_hint (self, touched == self->answer ? _("Tap again to answer, or slide")
                                           : _("Tap again to decline, or slide"));
+  update_hint_visible (self);
+}
+
+
+/* Without the hint, where there is little height */
+void
+cui_answer_slider_set_compact (CuiAnswerSlider *self,
+                               gboolean         compact)
+{
+  g_return_if_fail (CUI_IS_ANSWER_SLIDER (self));
+
+  self->compact = compact;
+  update_hint_visible (self);
 }
 
 
@@ -223,6 +250,7 @@ cui_answer_slider_reset (CuiAnswerSlider *self)
   adw_animation_pause (self->animation);
   set_offset (0, self);
   set_hint (self, _("Slide to answer or decline"));
+  update_hint_visible (self);
 }
 
 
@@ -280,7 +308,7 @@ on_button_clicked (CuiAnswerSlider *self,
 
 
 /* Both buttons are as wide as the wider one, unless @width is too small for that: then their labels
- * get shorter */
+ * get smaller */
 static void
 track_size (CuiAnswerSlider *self,
             int              width,
@@ -324,18 +352,20 @@ cui_answer_slider_measure (GtkWidget      *widget,
                            int            *natural_baseline)
 {
   CuiAnswerSlider *self = CUI_ANSWER_SLIDER (widget);
-  int width, button_width, height, hint_min, hint_nat;
+  int width, button_width, height, hint_min = 0, hint_nat = 0;
+  gboolean hint = gtk_widget_should_layout (self->hint);
 
   track_size (self, -1, &width, &button_width, &height);
-  gtk_widget_measure (self->hint, orientation, orientation == GTK_ORIENTATION_VERTICAL ? for_size : -1,
-                      &hint_min, &hint_nat, NULL, NULL);
+  if (hint)
+    gtk_widget_measure (self->hint, orientation, orientation == GTK_ORIENTATION_VERTICAL ? for_size : -1,
+                        &hint_min, &hint_nat, NULL, NULL);
 
   if (orientation == GTK_ORIENTATION_HORIZONTAL) {
     *minimum = MAX (width, hint_min);
     *natural = MAX (*minimum, 328);
   } else {
-    *minimum = height + SPACING + hint_min;
-    *natural = height + SPACING + hint_nat;
+    *minimum = height + (hint ? SPACING + hint_min : 0);
+    *natural = height + (hint ? SPACING + hint_nat : 0);
   }
 }
 
@@ -355,7 +385,8 @@ cui_answer_slider_size_allocate (GtkWidget *widget,
   gtk_widget_measure (self->handle, GTK_ORIENTATION_HORIZONTAL, -1, &handle, NULL, NULL, NULL);
   y = height - track;
 
-  gtk_widget_size_allocate (self->hint, &(GtkAllocation) { 0, 0, width, y - SPACING }, -1);
+  if (gtk_widget_should_layout (self->hint))
+    gtk_widget_size_allocate (self->hint, &(GtkAllocation) { 0, 0, width, y - SPACING }, -1);
   gtk_widget_size_allocate (self->decline,
                             &(GtkAllocation) { rtl ? width - button_width : 0, y, button_width, track }, -1);
   gtk_widget_size_allocate (self->answer,
@@ -417,6 +448,41 @@ cui_answer_slider_class_init (CuiAnswerSliderClass *klass)
 }
 
 
+/* The word on a button gets smaller where it does not fit: "Answ…" is no word, and of all buttons
+ * these two have to be understood at once */
+static void
+fit_measure (GtkWidget      *widget,
+             GtkOrientation  orientation,
+             int             for_size,
+             int            *minimum,
+             int            *natural,
+             int            *minimum_baseline,
+             int            *natural_baseline)
+{
+  gtk_widget_measure (gtk_widget_get_first_child (widget), orientation, -1, NULL, natural, NULL, NULL);
+  *minimum = orientation == GTK_ORIENTATION_HORIZONTAL ? ceil (*natural * MIN_LABEL_SCALE) : *natural;
+}
+
+
+static void
+fit_allocate (GtkWidget *widget,
+              int        width,
+              int        height,
+              int        baseline)
+{
+  GtkWidget *label = gtk_widget_get_first_child (widget);
+  GskTransform *transform;
+  int natural;
+  double scale;
+
+  gtk_widget_measure (label, GTK_ORIENTATION_HORIZONTAL, -1, NULL, &natural, NULL, NULL);
+  scale = natural > width ? (double) width / natural : 1;
+  transform = gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT ((width - natural * scale) / 2,
+                                                                   height * (1 - scale) / 2));
+  gtk_widget_allocate (label, natural, height, -1, gsk_transform_scale (transform, scale, scale));
+}
+
+
 static GtkWidget *
 new_button (CuiAnswerSlider *self,
             const char      *icon_name,
@@ -427,14 +493,15 @@ new_button (CuiAnswerSlider *self,
   GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
   GtkWidget *image = gtk_image_new_from_icon_name (icon_name);
   GtkWidget *text = gtk_label_new (label);
+  GtkWidget *fit = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
 
   gtk_image_set_pixel_size (GTK_IMAGE (image), 24);
   gtk_widget_add_css_class (text, "caption-heading");
-  gtk_label_set_ellipsize (GTK_LABEL (text), PANGO_ELLIPSIZE_END);
-  gtk_label_set_max_width_chars (GTK_LABEL (text), 10);
+  gtk_box_append (GTK_BOX (fit), text);
+  gtk_widget_set_layout_manager (fit, gtk_custom_layout_new (NULL, fit_measure, fit_allocate));
   gtk_widget_set_valign (box, GTK_ALIGN_CENTER);
   gtk_box_append (GTK_BOX (box), image);
-  gtk_box_append (GTK_BOX (box), text);
+  gtk_box_append (GTK_BOX (box), fit);
   gtk_button_set_child (GTK_BUTTON (button), box);
   gtk_widget_add_css_class (button, css_class);
   gtk_widget_set_focus_on_click (button, FALSE);

@@ -15,6 +15,7 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE (CuiAnswerSlider, cui_answer_slider, CUI, ANSWER_SLIDER, GtkWidget)
 
 void     cui_answer_slider_reset       (CuiAnswerSlider *self);
+void     cui_answer_slider_set_compact (CuiAnswerSlider *self, gboolean compact);
 
 /* What the gesture does, for the gesture and for the tests. Positions are in the slider's
  * coordinates, @time is in microseconds */

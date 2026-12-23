@@ -146,6 +146,7 @@ update_layout (CuiCallDisplay *self)
 
   set_css_class (self, "dense", dense);
   set_css_class (self, "short", self->is_short);
+  cui_answer_slider_set_compact (self->slider, self->is_short);
 
   cui_keypad_set_letters_visible (self->keypad, !dense);
 

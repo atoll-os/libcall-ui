@@ -60,7 +60,7 @@ cui-call-display .answer:hover { filter: brightness(1.08); }
 cui-call-display .hang-up:active,
 cui-call-display .answer:active { filter: brightness(0.85); }
 
-cui-answer-slider > button { min-width: 84px; padding: 0 4px; transition: transform 150ms ease-out; }
+cui-answer-slider > button { min-width: 84px; padding: 0 8px; transition: transform 150ms ease-out; }
 cui-answer-slider > button.reached { transform: scale(1.12); }
 
 cui-answer-slider > .handle {

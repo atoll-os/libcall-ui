@@ -211,8 +211,10 @@ test_slider (void)
   gtk_widget_measure (GTK_WIDGET (slider), GTK_ORIENTATION_HORIZONTAL, -1, &min, NULL, NULL, NULL);
   g_assert_cmpint (min, <=, 320);
 
-  /* a hint of two lines stays above the buttons */
+  /* a hint of two lines stays above the buttons (the display leaves it out with text of that size) */
   spin (200);
+  cui_answer_slider_set_compact (slider, FALSE);
+  spin (100);
   g_assert_true (gtk_widget_compute_bounds (gtk_widget_get_first_child (GTK_WIDGET (slider)),
                                             GTK_WIDGET (slider), &h));
   g_assert_true (gtk_widget_compute_bounds (button_with (display, "call-start-symbolic"),
@@ -220,9 +222,35 @@ test_slider (void)
   gtk_widget_measure (gtk_widget_get_first_child (GTK_WIDGET (slider)), GTK_ORIENTATION_VERTICAL,
                       gtk_widget_get_width (GTK_WIDGET (slider)), &min, NULL, NULL, NULL);
   g_assert_cmpfloat (h.size.height, >=, min);
-  g_assert_cmpfloat (h.origin.y + h.size.height, <=, b.origin.y);
+  g_assert_cmpfloat (h.origin.y + h.size.height + 12, <=, b.origin.y);
+
+  /* the whole word is on the button, inside of its round ends */
+  {
+    GtkWidget *label = find (GTK_WIDGET (slider), NULL, "Answer", 0);
+    graphene_rect_t l;
+
+    gtk_label_set_label (GTK_LABEL (label), "Entgegennehmen");
+    spin (100);
+    g_assert_false (pango_layout_is_ellipsized (gtk_label_get_layout (GTK_LABEL (label))));
+    gtk_widget_measure (label, GTK_ORIENTATION_HORIZONTAL, -1, NULL, &min, NULL, NULL);
+    g_assert_cmpint (gtk_widget_get_width (label), >=, min);
+    g_assert_true (gtk_widget_compute_bounds (label, GTK_WIDGET (slider), &l));
+    g_assert_cmpfloat (l.origin.x, >=, b.origin.x + 7);
+    g_assert_cmpfloat (l.origin.x + l.size.width, <=, b.origin.x + b.size.width - 7);
+    gtk_label_set_label (GTK_LABEL (label), "Answer");
+  }
   g_object_set (settings, "gtk-xft-dpi", dpi, NULL);
   spin (100);
+
+  /* with little height there is no hint, until a tap needs one */
+  cui_answer_slider_set_compact (slider, TRUE);
+  g_assert_false (gtk_widget_get_visible (gtk_widget_get_first_child (GTK_WIDGET (slider))));
+  cui_answer_slider_drag_begin (slider, a.origin.x + 20, y, TRUE, t + G_TIME_SPAN_SECOND);
+  cui_answer_slider_drag_end (slider, 0, 0, t + G_TIME_SPAN_SECOND);
+  g_assert_true (gtk_widget_get_visible (gtk_widget_get_first_child (GTK_WIDGET (slider))));
+  cui_answer_slider_reset (slider);
+  g_assert_false (gtk_widget_get_visible (gtk_widget_get_first_child (GTK_WIDGET (slider))));
+  cui_answer_slider_set_compact (slider, FALSE);
 
 #define STATE() cui_call_get_state (CUI_CALL (call))
 #define DRAG(x, dx, at) G_STMT_START {                                            \
