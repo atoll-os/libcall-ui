@@ -149,6 +149,10 @@ msgid "Sent tones"
 msgstr "Gesendete Töne"
 
 
+#: src/cui-dialpad.ui:66
+msgid "Delete the last digit"
+msgstr "Die letzte Ziffer löschen"
+
 #~ msgid "Call-UI Demo"
 #~ msgstr "Anruf-Demo"
 
