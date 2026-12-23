@@ -31,6 +31,7 @@ this is tested on a phone yet; the tests below run without one.
 | `982186c` Add a slider to answer or decline a call | Atoll | |
 | `63e0908` call-display: Make it fit a phone | Atoll | hang up is inside of the window at every size; `tests/test-display.c` |
 | `a0cbd74` po: German for the new call display | Atoll | |
+| `8cac85a` answer-slider: Make it fit large text | Atoll | |
 
 ## What is not covered
 
