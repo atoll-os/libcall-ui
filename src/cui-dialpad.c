@@ -122,6 +122,13 @@ long_press_backspace_cb (CuiDialpad *self)
 
 
 static void
+number_changed_cb (CuiDialpad *self)
+{
+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_NUMBER]);
+}
+
+
+static void
 cui_dialpad_dispose (GObject *object)
 {
   CuiDialpad *self = CUI_DIALPAD (object);
@@ -192,6 +199,9 @@ cui_dialpad_init (CuiDialpad *self)
   gtk_widget_init_template (GTK_WIDGET (self));
 
   gtk_widget_add_controller (GTK_WIDGET (self->backspace), GTK_EVENT_CONTROLLER (gesture));
+
+  g_signal_connect_object (self->keypad_entry, "changed",
+                           G_CALLBACK (number_changed_cb), self, G_CONNECT_SWAPPED);
 }
 
 /**

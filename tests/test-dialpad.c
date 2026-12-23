@@ -4,6 +4,25 @@
 #include <gtk/gtk.h>
 
 static void
+on_notify (guint *n)
+{
+  (*n)++;
+}
+
+
+static void
+test_number_changes (void)
+{
+  g_autoptr (CuiDialpad) dialpad = g_object_ref_sink (cui_dialpad_new ());
+  guint n = 0;
+
+  g_signal_connect_swapped (dialpad, "notify::number", G_CALLBACK (on_notify), &n);
+  cui_dialpad_set_number (dialpad, "112");
+  g_assert_cmpint (n, >, 0);
+}
+
+
+static void
 test_dialpad (void)
 {
   CuiDialpad *dialpad;
@@ -46,6 +65,7 @@ main (int   argc,
   cui_init (FALSE);
 
   g_test_add_func ("/CallUI/dialpad", test_dialpad);
+  g_test_add_func ("/CallUI/dialpad/number-changes", test_number_changes);
 
   retval = g_test_run ();
 
