@@ -2,6 +2,7 @@
 <gresources>
   <gresource prefix="/org/gnome/CallUI">
     <file preprocess="xml-stripblanks">icons/scalable/actions/new-call-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/cui-slide-symbolic.svg</file>
     <file compressed="true">style.css</file>
   </gresource>
   <gresource prefix="/org/gnome/CallUI/ui">

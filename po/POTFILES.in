@@ -1,4 +1,5 @@
 # List of source files containing translatable strings.
+src/cui-answer-slider.c
 src/cui-call.c
 src/cui-call-display.c
 src/cui-call-display.ui
