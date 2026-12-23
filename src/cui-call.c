@@ -27,9 +27,31 @@ G_DEFINE_INTERFACE (CuiCall, cui_call, G_TYPE_OBJECT)
  * this interface's implementation to accept, hang-up calls. etc.
  */
 
+enum {
+  OPERATION_FAILED,
+  N_SIGNALS
+};
+static guint signals[N_SIGNALS];
+
 void
 cui_call_default_init (CuiCallInterface *iface)
 {
+  /**
+   * CuiCall::operation-failed:
+   * @self: The call
+   * @message: What went wrong, for the user to read
+   *
+   * Accepting, hanging up or holding the call did not work. See
+   * [method@Cui.Call.operation_failed].
+   */
+  signals[OPERATION_FAILED] =
+    g_signal_new ("operation-failed",
+                  G_TYPE_FROM_INTERFACE (iface),
+                  G_SIGNAL_RUN_LAST,
+                  0, NULL, NULL, NULL,
+                  G_TYPE_NONE,
+                  1, G_TYPE_STRING);
+
   /**
    * CuiCall:display-name:
    *
@@ -320,6 +342,59 @@ cui_call_send_dtmf (CuiCall *self, const gchar *dtmf)
   g_return_if_fail (iface->send_dtmf);
 
   iface->send_dtmf (self, dtmf);
+}
+
+/**
+ * cui_call_get_can_hold:
+ * @self: The call
+ *
+ * Returns: %TRUE if the call can be put on hold
+ */
+gboolean
+cui_call_get_can_hold (CuiCall *self)
+{
+  CuiCallInterface *iface;
+
+  g_return_val_if_fail (CUI_IS_CALL (self), FALSE);
+
+  iface = CUI_CALL_GET_IFACE (self);
+
+  return iface->set_hold && iface->get_can_hold && iface->get_can_hold (self);
+}
+
+/**
+ * cui_call_set_hold:
+ * @self: The call
+ * @hold: Whether the call should be on hold
+ *
+ * Put the call on hold, or take it back. The call's state tells when that is
+ * done.
+ */
+void
+cui_call_set_hold (CuiCall *self, gboolean hold)
+{
+  g_return_if_fail (CUI_IS_CALL (self));
+  g_return_if_fail (cui_call_get_can_hold (self));
+
+  CUI_CALL_GET_IFACE (self)->set_hold (self, hold);
+}
+
+/**
+ * cui_call_operation_failed:
+ * @self: The call
+ * @message: What went wrong, for the user to read
+ *
+ * For implementations of [iface@Cui.Call]: tell that something the user asked
+ * for did not work, so that the [class@Cui.CallDisplay] can say so and offers
+ * it again.
+ */
+void
+cui_call_operation_failed (CuiCall *self, const char *message)
+{
+  g_return_if_fail (CUI_IS_CALL (self));
+  g_return_if_fail (message);
+
+  g_signal_emit (self, signals[OPERATION_FAILED], 0, message);
 }
 
 /**

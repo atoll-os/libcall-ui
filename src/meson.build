@@ -24,6 +24,8 @@ if libwireplumber_dep.found()
 endif
 
 call_ui_private_sources = files(
+  'cui-answer-slider.c',
+  'cui-answer-slider-private.h',
   'cui-audio-routing.c',
   'cui-audio-routing.h',
   'cui-encryption-indicator.c',

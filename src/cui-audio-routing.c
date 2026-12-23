@@ -32,6 +32,14 @@ cui_audio_profile_is_speaker (const char *name)
          strstr (name, "Speaker") != NULL;
 }
 
+gboolean
+cui_audio_profile_is_earpiece (const char *name)
+{
+  return cui_audio_profile_is_voice_call (name) &&
+         (strstr (name, "Earpiece") != NULL ||
+          strstr (name, "Handset") != NULL);
+}
+
 static gboolean
 is_usable (const CuiAudioProfile *p, gboolean speaker)
 {

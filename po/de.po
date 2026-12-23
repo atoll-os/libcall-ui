@@ -60,7 +60,7 @@ msgstr "Eingehender Telefonanruf"
 
 #: src/cui-call-display.ui:194
 msgid "Mute"
-msgstr "Stumm schalten"
+msgstr "Stumm"
 
 #: src/cui-call-display.ui:210
 msgid "Speaker"
@@ -98,14 +98,56 @@ msgstr "Dieser Anruf ist nicht verschlüsselt"
 msgid "This call is encrypted"
 msgstr "Dieser Anruf ist verschlüsselt"
 
-#~ msgid "Hang up"
-#~ msgstr "Auflegen"
 
-#~ msgid "Answer"
-#~ msgstr "Annehmen"
 
-#~ msgid "Hide the dial pad"
-#~ msgstr "Den Ziffernblock verbergen"
+#: src/cui-call-display.c:186
+msgid "Hang up"
+msgstr "Auflegen"
+
+#: src/cui-answer-slider.c:467
+msgid "Answer"
+msgstr "Annehmen"
+
+#: src/cui-answer-slider.c:466
+msgid "Decline"
+msgstr "Ablehnen"
+
+#: src/cui-answer-slider.c:225
+msgid "Slide to answer or decline"
+msgstr "Zum Annehmen oder Ablehnen schieben"
+
+#: src/cui-answer-slider.c:209
+msgid "Tap again to answer, or slide"
+msgstr "Zum Annehmen noch einmal tippen oder schieben"
+
+#: src/cui-answer-slider.c:210
+msgid "Tap again to decline, or slide"
+msgstr "Zum Ablehnen noch einmal tippen oder schieben"
+
+#: src/cui-call-display.c:211
+msgid "The call has not ended. Try again."
+msgstr "Der Anruf ist noch nicht beendet. Bitte noch einmal versuchen."
+
+#: src/cui-call-display.c:212
+msgid "The call was not answered. Try again."
+msgstr "Der Anruf wurde nicht angenommen. Bitte noch einmal versuchen."
+
+#: src/cui-call-display.c:364
+msgid "Headset"
+msgstr "Headset"
+
+#: src/cui-call-display.c:367
+msgid "Phone"
+msgstr "Telefon"
+
+#: src/cui-call-display.ui:372
+msgid "Hide the dial pad"
+msgstr "Ziffernblock ausblenden"
+
+#: src/cui-call-display.ui:361
+msgid "Sent tones"
+msgstr "Gesendete Töne"
+
 
 #~ msgid "Call-UI Demo"
 #~ msgstr "Anruf-Demo"

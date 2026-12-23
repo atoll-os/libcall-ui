@@ -6,6 +6,7 @@
 #include "cui-config.h"
 
 #include "call-ui.h"
+#include "cui-answer-slider-private.h"
 #include "cui-audio-handler.h"
 #include "cui-audio-handler-dummy.h"
 #include "cui-audio-handler-callaudiod.h"
@@ -39,6 +40,7 @@ static CuiAudioHandler *cui_audio_handler = NULL;
 static void
 cui_init_types (void)
 {
+  g_type_ensure (CUI_TYPE_ANSWER_SLIDER);
   g_type_ensure (CUI_TYPE_CALL_DISPLAY);
   g_type_ensure (CUI_TYPE_DIALPAD);
   g_type_ensure (CUI_TYPE_KEYPAD);

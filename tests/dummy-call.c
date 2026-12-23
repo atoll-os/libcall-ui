@@ -36,6 +36,8 @@ struct _CuiDummyCall
   CuiCallType   call_type;
   gboolean      encrypted;
   gboolean      can_dtmf;
+  gboolean      stubborn;
+  guint         n_hang_ups;
 };
 
 static void cui_dummy_cui_call_interface_init (CuiCallInterface *iface);
@@ -200,6 +202,15 @@ cui_dummy_call_get_can_dtmf (CuiCall *call)
 }
 
 
+static gdouble
+cui_dummy_call_get_active_time (CuiCall *call)
+{
+  g_return_val_if_fail (CUI_IS_DUMMY_CALL (call), 0.0);
+
+  return 0.0;
+}
+
+
 static void
 cui_dummy_call_accept (CuiCall *call)
 {
@@ -214,6 +225,10 @@ static void
 cui_dummy_call_hang_up (CuiCall *call)
 {
   g_return_if_fail (CUI_IS_DUMMY_CALL (call));
+
+  CUI_DUMMY_CALL (call)->n_hang_ups++;
+  if (CUI_DUMMY_CALL (call)->stubborn)
+    return;
 
   CUI_DUMMY_CALL (call)->state = CUI_CALL_STATE_DISCONNECTED;
   g_object_notify_by_pspec (G_OBJECT (call), props[PROP_STATE]);
@@ -238,6 +253,7 @@ cui_dummy_cui_call_interface_init (CuiCallInterface *iface)
   iface->get_call_type = cui_dummy_call_get_call_type;
   iface->get_encrypted = cui_dummy_call_get_encrypted;
   iface->get_can_dtmf = cui_dummy_call_get_can_dtmf;
+  iface->get_active_time = cui_dummy_call_get_active_time;
 
   iface->accept = cui_dummy_call_accept;
   iface->hang_up = cui_dummy_call_hang_up;
@@ -346,4 +362,24 @@ cui_dummy_call_set_encrypted (CuiDummyCall *self,
   self->encrypted = enabled;
 
   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_CAN_DTMF]);
+}
+
+
+/* A call that does not end when it is hung up */
+void
+cui_dummy_call_set_stubborn (CuiDummyCall *self,
+                             gboolean      stubborn)
+{
+  g_return_if_fail (CUI_IS_DUMMY_CALL (self));
+
+  self->stubborn = stubborn;
+}
+
+
+guint
+cui_dummy_call_get_n_hang_ups (CuiDummyCall *self)
+{
+  g_return_val_if_fail (CUI_IS_DUMMY_CALL (self), 0);
+
+  return self->n_hang_ups;
 }

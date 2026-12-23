@@ -29,6 +29,7 @@ typedef struct {
 
 gboolean cui_audio_profile_is_voice_call (const char *name);
 gboolean cui_audio_profile_is_speaker    (const char *name);
+gboolean cui_audio_profile_is_earpiece   (const char *name);
 gint     cui_audio_profile_choose        (const CuiAudioProfile *profiles,
                                           gsize                  n_profiles,
                                           gint                   current,
