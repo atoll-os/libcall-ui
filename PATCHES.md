@@ -24,6 +24,7 @@ this is tested on a phone yet; the tests below run without one.
 | `8d46ce9` main: use the WirePlumber handler where it routes | Atoll | `CUI_AUDIO_HANDLER=callaudiod\|wireplumber` overrides |
 | `36ee25f` wireplumber: do a mic mute asked for too early | Atoll | |
 | `4b82cb1` config: define HAVE_WIREPLUMBER in cui-config.h | Atoll | without it `cui_init ()` never took the WirePlumber handler; the pod test fails to compile without it |
+| `1ab2f5a` wireplumber: keep a sink chosen during the call | Atoll | a headset that connects in the call keeps the output |
 
 ## What is not covered
 
