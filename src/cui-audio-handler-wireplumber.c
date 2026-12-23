@@ -42,6 +42,8 @@ typedef struct
   /* the default sink as it was before the loudspeaker took it */
   gboolean default_sink_saved;
   char *saved_default_sink;
+  /* the loudspeaker's sink this handler made the default one */
+  char *own_default_sink;
   GCancellable *cancellable;
 } CuiAudioHandlerWireplumberPrivate;
 
@@ -246,10 +248,20 @@ switch_device_profile (WpPipewireObject *device, gboolean want_speaker)
   return want_speaker;
 }
 
+static char *
+get_configured_default_sink (WpPlugin *def_nodes_api)
+{
+  char *name = NULL;
+
+  g_signal_emit_by_name (def_nodes_api, "get-default-configured-node-name",
+                         "Audio/Sink", &name);
+  return name;
+}
+
 /*
  * Sets the configured default sink; @node_name %NULL clears it. WirePlumber
- * keeps this setting, so the one that was set before is saved the first time
- * and put back by restore_default_sink().
+ * keeps this setting, so the one that somebody else set before is saved and
+ * put back by restore_default_sink().
  */
 static gboolean
 set_configured_default_sink (CuiAudioHandlerWireplumber *self,
@@ -269,11 +281,14 @@ set_configured_default_sink (CuiAudioHandlerWireplumber *self,
     return FALSE;
   }
 
-  if (node_name && !priv->default_sink_saved) {
-    g_clear_pointer (&priv->saved_default_sink, g_free);
-    g_signal_emit_by_name (def_nodes_api, "get-default-configured-node-name",
-                           "Audio/Sink", &priv->saved_default_sink);
+  if (node_name) {
+    g_autofree char *current = get_configured_default_sink (def_nodes_api);
+
+    if (!priv->default_sink_saved ||
+        g_strcmp0 (current, priv->own_default_sink) != 0)
+      g_set_str (&priv->saved_default_sink, current);
     priv->default_sink_saved = TRUE;
+    g_set_str (&priv->own_default_sink, node_name);
   }
 
   g_signal_emit_by_name (def_nodes_api, "set-default-configured-node-name",
@@ -285,6 +300,31 @@ set_configured_default_sink (CuiAudioHandlerWireplumber *self,
   return success;
 }
 
+/*
+ * Whether the configured default sink is still the one this handler left. If
+ * not, a headset that connected in the call or the user chose another one.
+ */
+static gboolean
+is_default_sink_ours (CuiAudioHandlerWireplumber *self)
+{
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+  g_autoptr (WpPlugin) def_nodes_api = NULL;
+  g_autofree char *current = NULL;
+
+  if (!priv->wp_core)
+    return FALSE;
+
+  def_nodes_api = wp_plugin_find (priv->wp_core, "default-nodes-api");
+  if (!def_nodes_api)
+    return FALSE;
+
+  current = get_configured_default_sink (def_nodes_api);
+  /* the saved one: the daemon has not told about ours yet */
+  return g_strcmp0 (current, priv->own_default_sink) == 0 ||
+         g_strcmp0 (current, priv->saved_default_sink) == 0;
+}
+
 static void
 restore_default_sink (CuiAudioHandlerWireplumber *self)
 {
@@ -294,10 +334,15 @@ restore_default_sink (CuiAudioHandlerWireplumber *self)
   if (!priv->default_sink_saved)
     return;
 
-  /* nothing saved means it was not set: clear it again */
-  set_configured_default_sink (self, priv->saved_default_sink);
+  if (is_default_sink_ours (self)) {
+    g_autofree char *saved = g_steal_pointer (&priv->saved_default_sink);
+
+    /* nothing saved means it was not set: clear it again */
+    set_configured_default_sink (self, saved);
+  }
   priv->default_sink_saved = FALSE;
   g_clear_pointer (&priv->saved_default_sink, g_free);
+  g_clear_pointer (&priv->own_default_sink, g_free);
 }
 
 static gboolean
@@ -670,6 +715,7 @@ cui_audio_handler_wireplumber_dispose (GObject *object)
   priv->speaker_on = FALSE;
   priv->mic_muted = FALSE;
   g_clear_pointer (&priv->saved_default_sink, g_free);
+  g_clear_pointer (&priv->own_default_sink, g_free);
 
   g_clear_object (&priv->device_mgr);
   g_clear_object (&priv->node_mgr);
