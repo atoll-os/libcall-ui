@@ -639,6 +639,7 @@ on_devices_installed (WpObjectManager *device_mgr, gpointer data)
 
   priv->devices_ready = TRUE;
   replay_mic_mute (self);
+  cui_audio_handler_outputs_changed (CUI_AUDIO_HANDLER (self));
 
   if (priv->pending_speaker_switch && !g_cancellable_is_cancelled (priv->cancellable)) {
     priv->pending_speaker_switch = FALSE;
@@ -691,9 +692,138 @@ cui_audio_handler_wireplumber_enable_call_mode (CuiAudioHandler *self,
   }
 }
 
+/* The device that is in a call, or NULL */
+static WpPipewireObject *
+get_call_device (CuiAudioHandlerWireplumber *self)
+{
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (self);
+  g_autoptr (WpIterator) dev_iter = NULL;
+  g_auto (GValue) val = G_VALUE_INIT;
+
+  if (!priv->device_mgr || !priv->devices_ready)
+    return NULL;
+
+  dev_iter = wp_object_manager_new_iterator (priv->device_mgr);
+  for (; dev_iter && wp_iterator_next (dev_iter, &val); g_value_unset (&val)) {
+    WpPipewireObject *device = g_value_get_object (&val);
+    g_autoptr (GPtrArray) names = NULL;
+    g_autoptr (GArray) profiles = get_profiles (device, &names);
+    gint current = get_current_profile (device);
+
+    for (guint i = 0; i < profiles->len; i++) {
+      const CuiAudioProfile *p = &g_array_index (profiles, CuiAudioProfile, i);
+
+      if (p->index == current && cui_audio_profile_is_voice_call (p->name))
+        return g_object_ref (device);
+    }
+  }
+
+  return NULL;
+}
+
+/* The Voice Call profiles that can be used now: one per output of the card */
+static GPtrArray *
+cui_audio_handler_wireplumber_get_outputs (CuiAudioHandler *self)
+{
+  GPtrArray *outputs =
+      g_ptr_array_new_with_free_func ((GDestroyNotify) cui_audio_output_free);
+  g_autoptr (WpPipewireObject) device =
+      get_call_device (CUI_AUDIO_HANDLER_WIREPLUMBER (self));
+  g_autoptr (GPtrArray) names = NULL;
+  g_autoptr (GArray) profiles = NULL;
+  gint current;
+
+  if (!device)
+    return outputs;
+
+  profiles = get_profiles (device, &names);
+  current = get_current_profile (device);
+
+  for (guint i = 0; i < profiles->len; i++) {
+    const CuiAudioProfile *p = &g_array_index (profiles, CuiAudioProfile, i);
+    CuiAudioOutputKind kind = CUI_AUDIO_OUTPUT_HEADSET;
+    g_autofree char *id = NULL;
+
+    if (!cui_audio_profile_is_voice_call (p->name) ||
+        (!p->available && p->index != current))
+      continue;
+
+    if (cui_audio_profile_is_speaker (p->name))
+      kind = CUI_AUDIO_OUTPUT_SPEAKER;
+    else if (cui_audio_profile_is_earpiece (p->name))
+      kind = CUI_AUDIO_OUTPUT_EARPIECE;
+
+    id = g_strdup_printf ("%d", p->index);
+    g_ptr_array_add (outputs, cui_audio_output_new (id, kind, p->index == current));
+  }
+
+  return outputs;
+}
+
+static void
+cui_audio_handler_wireplumber_select_output (CuiAudioHandler *self,
+                                             const char *id)
+{
+  CuiAudioHandlerWireplumber *wp_self = CUI_AUDIO_HANDLER_WIREPLUMBER (self);
+  CuiAudioHandlerWireplumberPrivate *priv =
+      cui_audio_handler_wireplumber_get_instance_private (wp_self);
+  g_autoptr (WpPipewireObject) device = get_call_device (wp_self);
+  g_autoptr (GPtrArray) names = NULL;
+  g_autoptr (GArray) profiles = NULL;
+  gint target = atoi (id);
+
+  if (!device)
+    return;
+
+  profiles = get_profiles (device, &names);
+  for (guint i = 0; i < profiles->len; i++) {
+    const CuiAudioProfile *p = &g_array_index (profiles, CuiAudioProfile, i);
+
+    /* never out of the call's profiles */
+    if (p->index != target || !cui_audio_profile_is_voice_call (p->name))
+      continue;
+
+    if (cui_audio_profile_is_speaker (p->name)) {
+      cui_audio_handler_wireplumber_enable_speaker (self, TRUE);
+      return;
+    }
+
+    wp_pipewire_object_set_param (
+        device, "Profile", 0,
+        wp_spa_pod_new_object ("Spa:Pod:Object:Param:Profile", "Profile",
+                               "index", "i", target, "save", "b", FALSE,
+                               NULL));
+    g_object_set_data (G_OBJECT (device), RESTORE_PROFILE_KEY, NULL);
+    priv->pending_speaker_switch = FALSE;
+    priv->speaker_on = FALSE;
+    restore_default_sink (wp_self);
+    return;
+  }
+}
+
+static void
+on_device_params_changed (WpPipewireObject *device, const char *param,
+                          gpointer data)
+{
+  /* a headset came or went, or another profile is active */
+  if (g_strcmp0 (param, "Profile") == 0 || g_strcmp0 (param, "EnumProfile") == 0)
+    cui_audio_handler_outputs_changed (CUI_AUDIO_HANDLER (data));
+}
+
+static void
+on_device_added (WpObjectManager *device_mgr, WpPipewireObject *device,
+                 gpointer data)
+{
+  g_signal_connect_object (device, "params-changed",
+                           G_CALLBACK (on_device_params_changed), data, 0);
+}
+
 static void
 cui_audio_handler_wireplumber_iface_init (CuiAudioHandlerInterface *iface)
 {
+  iface->get_outputs = cui_audio_handler_wireplumber_get_outputs;
+  iface->select_output = cui_audio_handler_wireplumber_select_output;
   iface->mute_mic = cui_audio_handler_wireplumber_mute_mic;
   iface->enable_speaker = cui_audio_handler_wireplumber_enable_speaker;
   iface->enable_call_mode = cui_audio_handler_wireplumber_enable_call_mode;
@@ -771,6 +901,8 @@ cui_audio_handler_wireplumber_init (CuiAudioHandlerWireplumber *self)
                                              WP_OBJECT_FEATURES_ALL);
   g_signal_connect_object (priv->device_mgr, "installed",
                            G_CALLBACK (on_devices_installed), self, 0);
+  g_signal_connect_object (priv->device_mgr, "object-added",
+                           G_CALLBACK (on_device_added), self, 0);
   wp_core_install_object_manager (priv->wp_core, priv->device_mgr);
 
   priv->node_mgr = wp_object_manager_new ();
