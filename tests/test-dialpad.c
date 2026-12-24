@@ -77,6 +77,46 @@ test_direction (void)
 }
 
 
+static GtkWidget *
+find_dial_button (GtkWidget *widget)
+{
+  if (GTK_IS_BUTTON (widget) && gtk_widget_has_css_class (widget, "suggested-action"))
+    return widget;
+
+  for (GtkWidget *child = gtk_widget_get_first_child (widget); child; child = gtk_widget_get_next_sibling (child)) {
+    GtkWidget *found = find_dial_button (child);
+
+    if (found)
+      return found;
+  }
+
+  return NULL;
+}
+
+
+/* A swipe over the button that calls does not call. There is no touch screen here, so this only checks
+ * that the gesture which prevents it is in place */
+static void
+test_swipe (void)
+{
+  g_autoptr (CuiDialpad) dialpad = g_object_ref_sink (cui_dialpad_new ());
+  GtkWidget *dial = find_dial_button (GTK_WIDGET (dialpad));
+  g_autoptr (GListModel) controllers = NULL;
+  gboolean found = FALSE;
+
+  g_assert_nonnull (dial);
+  controllers = gtk_widget_observe_controllers (dial);
+  for (guint i = 0; i < g_list_model_get_n_items (controllers); i++) {
+    g_autoptr (GtkEventController) controller = g_list_model_get_item (controllers, i);
+
+    found |= GTK_IS_GESTURE_DRAG (controller) &&
+             gtk_gesture_single_get_touch_only (GTK_GESTURE_SINGLE (controller)) &&
+             gtk_event_controller_get_propagation_phase (controller) == GTK_PHASE_CAPTURE;
+  }
+  g_assert_true (found);
+}
+
+
 static void
 test_dialpad (void)
 {
@@ -123,6 +163,7 @@ main (int   argc,
   g_test_add_func ("/CallUI/dialpad/number-changes", test_number_changes);
   g_test_add_func ("/CallUI/dialpad/large-text", test_large_text);
   g_test_add_func ("/CallUI/dialpad/direction", test_direction);
+  g_test_add_func ("/CallUI/dialpad/swipe", test_swipe);
 
   retval = g_test_run ();
 
