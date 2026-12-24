@@ -35,6 +35,7 @@ this is tested on a phone yet; the tests below run without one.
 | `70c69bc` dialpad: Notify when the number changes | Atoll | Calls suggests contacts while a number is typed |
 | `5e2a250` dialpad: Fill the width of a phone | Atoll | bigger keys, and not wider than a phone with large text |
 | `13b78a6` Keep numbers from left to right | Atoll | in a right-to-left language the "+" was at the end; what is dialed has no invisible marks |
+| `39d7373` dialpad: Do not call for a swipe | Atoll | Calls has the same for its own buttons (`calls_widget_only_tap ()`) |
 
 ## What is not covered
 
