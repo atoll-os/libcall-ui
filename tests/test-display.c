@@ -176,6 +176,39 @@ test_hang_up_fails (void)
   g_assert_null (find (GTK_WIDGET (display), NULL, "The call has not ended. Try again.", 0));
 }
 
+/* In a right-to-left language the "+" is still left of the digits, and the call keeps its number */
+static void
+test_number_direction (void)
+{
+  g_autoptr (CuiDummyCall) call = cui_dummy_call_new ();
+  g_autoptr (CuiCallDisplay) display = NULL;
+  g_autofree char *shown = NULL;
+  GtkTextDirection direction = gtk_widget_get_default_direction ();
+  GtkWidget *window = gtk_window_new ();
+  PangoRectangle plus, last;
+  GtkWidget *label;
+
+  cui_dummy_call_set_id (call, "+49 30 23125 042");
+  cui_dummy_call_set_display_name (call, NULL);
+  gtk_widget_set_default_direction (GTK_TEXT_DIR_RTL);
+  display = new_display (call, CUI_CALL_STATE_ACTIVE);
+  gtk_window_set_child (GTK_WINDOW (window), GTK_WIDGET (display));
+  gtk_window_set_default_size (GTK_WINDOW (window), 360, 600);
+  gtk_window_present (GTK_WINDOW (window));
+  spin (300);
+
+  shown = g_strconcat ("\u2066", cui_call_get_id (CUI_CALL (call)), "\u2069", NULL);
+  label = find (GTK_WIDGET (display), NULL, shown, 0);
+  g_assert_nonnull (label);
+  pango_layout_index_to_pos (gtk_label_get_layout (GTK_LABEL (label)), strcspn (shown, "+"), &plus);
+  pango_layout_index_to_pos (gtk_label_get_layout (GTK_LABEL (label)), strcspn (shown, "2"), &last);
+  gtk_widget_set_default_direction (direction);
+
+  g_assert_cmpint (plus.x, <, last.x);
+  g_assert_cmpstr (cui_call_get_id (CUI_CALL (call)), ==, "+49 30 23125 042");
+  gtk_window_destroy (GTK_WINDOW (window));
+}
+
 /* An incoming call is answered or declined by a drag or two taps, not by a touch */
 static void
 test_slider (void)
@@ -403,6 +436,7 @@ main (int   argc,
   g_test_add_func ("/CallUI/display", test_display);
   g_test_add_func ("/CallUI/display/hang-up-fails", test_hang_up_fails);
   g_test_add_func ("/CallUI/display/slider", test_slider);
+  g_test_add_func ("/CallUI/display/number-direction", test_number_direction);
   g_test_add_func ("/CallUI/display/audio", test_audio);
   g_test_add_func ("/CallUI/display/stays-muted", test_stays_muted);
 
