@@ -38,6 +38,45 @@ test_large_text (void)
 }
 
 
+static GtkText *
+find_text (GtkWidget *widget)
+{
+  if (GTK_IS_TEXT (widget))
+    return GTK_TEXT (widget);
+
+  for (GtkWidget *child = gtk_widget_get_first_child (widget); child; child = gtk_widget_get_next_sibling (child)) {
+    GtkText *found = find_text (child);
+
+    if (found)
+      return found;
+  }
+
+  return NULL;
+}
+
+
+/* In a right-to-left language the "+" is still left of the digits */
+static void
+test_direction (void)
+{
+  g_autoptr (CuiDialpad) dialpad = NULL;
+  GtkTextDirection direction = gtk_widget_get_default_direction ();
+  graphene_rect_t plus, end;
+  GtkText *text;
+
+  gtk_widget_set_default_direction (GTK_TEXT_DIR_RTL);
+  dialpad = g_object_ref_sink (cui_dialpad_new ());
+  cui_dialpad_set_number (dialpad, "+4930");
+  text = find_text (GTK_WIDGET (dialpad));
+  gtk_text_compute_cursor_extents (text, 1, &plus, NULL);
+  gtk_text_compute_cursor_extents (text, 5, &end, NULL);
+  gtk_widget_set_default_direction (direction);
+
+  g_assert_cmpfloat (plus.origin.x, <, end.origin.x);
+  g_assert_cmpstr (cui_dialpad_get_number (dialpad), ==, "+4930");
+}
+
+
 static void
 test_dialpad (void)
 {
@@ -83,6 +122,7 @@ main (int   argc,
   g_test_add_func ("/CallUI/dialpad", test_dialpad);
   g_test_add_func ("/CallUI/dialpad/number-changes", test_number_changes);
   g_test_add_func ("/CallUI/dialpad/large-text", test_large_text);
+  g_test_add_func ("/CallUI/dialpad/direction", test_direction);
 
   retval = g_test_run ();
 

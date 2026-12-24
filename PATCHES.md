@@ -34,6 +34,7 @@ this is tested on a phone yet; the tests below run without one.
 | `8cac85a` answer-slider: Make it fit large text | Atoll | |
 | `70c69bc` dialpad: Notify when the number changes | Atoll | Calls suggests contacts while a number is typed |
 | `5e2a250` dialpad: Fill the width of a phone | Atoll | bigger keys, and not wider than a phone with large text |
+| `13b78a6` Keep numbers from left to right | Atoll | in a right-to-left language the "+" was at the end; what is dialed has no invisible marks |
 
 ## What is not covered
 

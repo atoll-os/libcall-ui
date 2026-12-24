@@ -635,9 +635,19 @@ on_call_state_changed (CuiCallDisplay *self,
 }
 
 
+/* A phone number has no letters: right-to-left text around it would put the "+" at its end and turn
+ * the order of its groups around. The marks are for a label only, never for a number that is dialed. */
+static char *
+isolate_number (const char *number)
+{
+  return g_strconcat ("\u2066", number, "\u2069", NULL);
+}
+
+
 static void
 on_update_contact_information (CuiCallDisplay *self)
 {
+  g_autofree char *isolated = NULL;
   const char *number;
   const char *display_name;
   gboolean show_initials;
@@ -648,6 +658,8 @@ on_update_contact_information (CuiCallDisplay *self)
   number = cui_call_get_id (self->call);
   if (IS_NULL_OR_EMPTY (number))
     number = _("Unknown");
+  else
+    isolated = isolate_number (number);
 
   display_name = cui_call_get_display_name (self->call);
   if (IS_NULL_OR_EMPTY (display_name) == FALSE &&
@@ -655,11 +667,11 @@ on_update_contact_information (CuiCallDisplay *self)
     show_initials = TRUE;
 
     gtk_label_set_label (self->primary_contact_info, display_name);
-    gtk_label_set_label (self->secondary_contact_info, number);
+    gtk_label_set_label (self->secondary_contact_info, isolated ? isolated : number);
   } else {
     show_initials = FALSE;
 
-    gtk_label_set_label (self->primary_contact_info, number);
+    gtk_label_set_label (self->primary_contact_info, isolated ? isolated : number);
     gtk_label_set_label (self->secondary_contact_info, "");
   }
   update_layout (self);
