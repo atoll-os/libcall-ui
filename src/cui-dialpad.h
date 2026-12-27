@@ -23,5 +23,9 @@ G_DECLARE_FINAL_TYPE (CuiDialpad, cui_dialpad, CUI, DIALPAD, AdwBin);
 CuiDialpad *cui_dialpad_new        (void);
 const char *cui_dialpad_get_number (CuiDialpad *self);
 void        cui_dialpad_set_number (CuiDialpad *self, const char *number);
+gboolean    cui_dialpad_get_wide   (CuiDialpad *self);
+void        cui_dialpad_set_wide   (CuiDialpad *self, gboolean wide);
+GtkWidget  *cui_dialpad_get_extra_child (CuiDialpad *self);
+void        cui_dialpad_set_extra_child (CuiDialpad *self, GtkWidget *child);
 
 G_END_DECLS
