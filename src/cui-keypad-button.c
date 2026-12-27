@@ -29,6 +29,7 @@ enum {
   PROP_DIGIT,
   PROP_SYMBOLS,
   PROP_SHOW_SYMBOLS,
+  PROP_COMPACT,
   PROP_LAST_PROP,
 };
 static GParamSpec *props[PROP_LAST_PROP];
@@ -36,6 +37,7 @@ static GParamSpec *props[PROP_LAST_PROP];
 struct _CuiKeypadButton {
   GtkButton parent_instance;
 
+  GtkBox   *box;
   GtkLabel *label, *secondary_label;
   gchar    *symbols;
 };
@@ -79,6 +81,10 @@ cui_keypad_button_set_property (GObject      *object,
     cui_keypad_button_show_symbols (self, g_value_get_boolean (value));
     break;
 
+  case PROP_COMPACT:
+    cui_keypad_button_set_compact (self, g_value_get_boolean (value));
+    break;
+
   default:
     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
     break;
@@ -104,6 +110,11 @@ cui_keypad_button_get_property (GObject    *object,
 
   case PROP_SHOW_SYMBOLS:
     g_value_set_boolean (value, gtk_widget_is_visible (GTK_WIDGET (self->secondary_label)));
+    break;
+
+  case PROP_COMPACT:
+    g_value_set_boolean (value, gtk_orientable_get_orientation (GTK_ORIENTABLE (self->box)) ==
+                                GTK_ORIENTATION_HORIZONTAL);
     break;
 
   default:
@@ -155,10 +166,18 @@ cui_keypad_button_class_init (CuiKeypadButtonClass *klass)
                           TRUE,
                           G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY);
 
+  props[PROP_COMPACT] =
+    g_param_spec_boolean ("compact",
+                          "Compact",
+                          "Whether the symbols are beside the digit",
+                          FALSE,
+                          G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY);
+
   g_object_class_install_properties (object_class, PROP_LAST_PROP, props);
 
   gtk_widget_class_set_template_from_resource (widget_class,
                                                "/org/gnome/CallUI/ui/cui-keypad-button.ui");
+  gtk_widget_class_bind_template_child (widget_class, CuiKeypadButton, box);
   gtk_widget_class_bind_template_child (widget_class, CuiKeypadButton, label);
   gtk_widget_class_bind_template_child (widget_class, CuiKeypadButton, secondary_label);
 }
@@ -242,4 +261,30 @@ cui_keypad_button_show_symbols (CuiKeypadButton *self, gboolean visible)
     gtk_widget_set_visible (GTK_WIDGET (self->secondary_label), visible);
     g_object_notify_by_pspec (G_OBJECT (self), props[PROP_SHOW_SYMBOLS]);
   }
+}
+
+/**
+ * cui_keypad_button_set_compact:
+ * @self: a #CuiKeypadButton
+ * @compact: whether the symbols are beside the digit
+ *
+ * Puts the symbols beside the digit instead of below it, for a button with little height.
+ */
+void
+cui_keypad_button_set_compact (CuiKeypadButton *self,
+                               gboolean         compact)
+{
+  GtkOrientation orientation = compact ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL;
+
+  g_return_if_fail (CUI_IS_KEYPAD_BUTTON (self));
+
+  if (gtk_orientable_get_orientation (GTK_ORIENTABLE (self->box)) == orientation)
+    return;
+
+  gtk_orientable_set_orientation (GTK_ORIENTABLE (self->box), orientation);
+  gtk_box_set_spacing (self->box, compact ? 6 : 0);
+  gtk_widget_set_halign (GTK_WIDGET (self->box), compact ? GTK_ALIGN_CENTER : GTK_ALIGN_FILL);
+  gtk_widget_set_margin_top (GTK_WIDGET (self->box), compact ? 0 : 6);
+  gtk_widget_set_margin_bottom (GTK_WIDGET (self->box), compact ? 0 : 6);
+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_COMPACT]);
 }

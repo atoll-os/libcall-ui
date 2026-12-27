@@ -31,6 +31,7 @@ enum {
   PROP_COLUMN_SPACING,
   PROP_LETTERS_VISIBLE,
   PROP_SYMBOLS_VISIBLE,
+  PROP_COMPACT,
   PROP_ENTRY,
   PROP_END_ACTION,
   PROP_START_ACTION,
@@ -51,6 +52,7 @@ struct _CuiKeypad {
   guint16     column_spacing;
   gboolean    symbols_visible;
   gboolean    letters_visible;
+  gboolean    compact;
 
   GRegex     *re_separators;
   GRegex     *re_no_digits;
@@ -185,6 +187,9 @@ cui_keypad_set_property (GObject      *object,
   case PROP_SYMBOLS_VISIBLE:
     cui_keypad_set_symbols_visible (self, g_value_get_boolean (value));
     break;
+  case PROP_COMPACT:
+    cui_keypad_set_compact (self, g_value_get_boolean (value));
+    break;
   case PROP_ENTRY:
     cui_keypad_set_entry (self, g_value_get_object (value));
     break;
@@ -221,6 +226,9 @@ cui_keypad_get_property (GObject    *object,
     break;
   case PROP_SYMBOLS_VISIBLE:
     g_value_set_boolean (value, cui_keypad_get_symbols_visible (self));
+    break;
+  case PROP_COMPACT:
+    g_value_set_boolean (value, cui_keypad_get_compact (self));
     break;
   case PROP_ENTRY:
     g_value_set_object (value, cui_keypad_get_entry (self));
@@ -350,6 +358,18 @@ cui_keypad_class_init (CuiKeypadClass *klass)
                           "Symbols visible",
                           "Whether the hash, plus, and asterisk symbols should be visible",
                           TRUE,
+                          G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY);
+
+  /**
+   * CuiKeypad:compact:
+   *
+   * Whether the keypad needs as little height as a finger can hit, with the letters beside the digits.
+   */
+  props[PROP_COMPACT] =
+    g_param_spec_boolean ("compact",
+                          "Compact",
+                          "Whether the keypad needs little height",
+                          FALSE,
                           G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY);
 
   /**
@@ -786,4 +806,45 @@ cui_keypad_get_end_action (CuiKeypad *self)
   g_return_val_if_fail (CUI_IS_KEYPAD (self), NULL);
 
   return gtk_grid_get_child_at (GTK_GRID (self->grid), 2, 3);
+}
+
+
+/**
+ * cui_keypad_set_compact:
+ * @self: a #CuiKeypad
+ * @compact: whether the keypad needs little height
+ *
+ * Makes the buttons as low as a finger can still hit, with the letters beside the digits.
+ */
+void
+cui_keypad_set_compact (CuiKeypad *self,
+                        gboolean   compact)
+{
+  g_return_if_fail (CUI_IS_KEYPAD (self));
+
+  compact = !!compact;
+  if (self->compact == compact)
+    return;
+
+  self->compact = compact;
+  if (compact)
+    gtk_widget_add_css_class (GTK_WIDGET (self), "compact");
+  else
+    gtk_widget_remove_css_class (GTK_WIDGET (self), "compact");
+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_COMPACT]);
+}
+
+
+/**
+ * cui_keypad_get_compact:
+ * @self: a #CuiKeypad
+ *
+ * Returns: whether the keypad needs little height, see cui_keypad_set_compact()
+ */
+gboolean
+cui_keypad_get_compact (CuiKeypad *self)
+{
+  g_return_val_if_fail (CUI_IS_KEYPAD (self), FALSE);
+
+  return self->compact;
 }
