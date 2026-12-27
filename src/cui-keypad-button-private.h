@@ -27,5 +27,7 @@ gchar        cui_keypad_button_get_digit             (CuiKeypadButton *self);
 const gchar *cui_keypad_button_get_symbols           (CuiKeypadButton *self);
 void         cui_keypad_button_show_symbols          (CuiKeypadButton *self,
                                                       gboolean         visible);
+void         cui_keypad_button_set_compact           (CuiKeypadButton *self,
+                                                      gboolean         compact);
 
 G_END_DECLS

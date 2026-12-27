@@ -3,7 +3,8 @@
   <requires lib="gtk" version="4.10"/>
   <requires lib="libadwaita" version="1.4"/>
   <!-- The button to hang up is the last child of the panel, outside of everything that scrolls:
-       whatever does not fit, the button does. -->
+       whatever does not fit, the button does. On its side a phone has no height for it and the dial pad:
+       there it is the last child of the side, below who is called. -->
   <template class="CuiCallDisplay" parent="AdwBin">
     <property name="sensitive">False</property>
     <property name="vexpand">True</property>
@@ -26,69 +27,82 @@
             <condition>min-width: 560px and max-height: 500px</condition>
           </object>
         </child>
+        <child>
+          <object class="AdwBreakpoint" id="low_breakpoint">
+            <condition>min-width: 560px and (max-height: 250px or max-height: 200sp)</condition>
+          </object>
+        </child>
         <property name="child">
           <object class="GtkBox" id="main_box">
             <property name="orientation">vertical</property>
             <child>
-              <object class="GtkScrolledWindow" id="info_scroller">
-                <property name="hscrollbar-policy">never</property>
-                <property name="propagate-natural-height">True</property>
+              <object class="GtkBox" id="side">
+                <property name="orientation">vertical</property>
+                <property name="spacing">12</property>
                 <property name="hexpand">True</property>
                 <property name="vexpand">True</property>
-                <property name="child">
-                  <object class="GtkBox" id="call_info">
-                    <property name="orientation">vertical</property>
-                    <property name="spacing">6</property>
-                    <property name="valign">center</property>
-                    <property name="margin-start">16</property>
-                    <property name="margin-end">16</property>
-                    <property name="margin-top">6</property>
-                    <property name="margin-bottom">6</property>
-                    <child>
-                      <object class="AdwAvatar" id="avatar">
-                        <property name="size">96</property>
+                <child>
+                  <object class="GtkScrolledWindow" id="info_scroller">
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="propagate-natural-height">True</property>
+                    <property name="hexpand">True</property>
+                    <property name="vexpand">True</property>
+                    <property name="child">
+                      <object class="GtkBox" id="call_info">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">6</property>
+                        <property name="valign">center</property>
+                        <property name="margin-start">16</property>
+                        <property name="margin-end">16</property>
+                        <property name="margin-top">6</property>
                         <property name="margin-bottom">6</property>
+                        <child>
+                          <object class="AdwAvatar" id="avatar">
+                            <property name="size">96</property>
+                            <property name="margin-bottom">6</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="primary_contact_info">
+                            <property name="ellipsize">end</property>
+                            <property name="wrap">True</property>
+                            <property name="wrap-mode">word-char</property>
+                            <property name="lines">2</property>
+                            <property name="justify">center</property>
+                            <style>
+                              <class name="title-1"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="secondary_contact_info">
+                            <property name="ellipsize">middle</property>
+                            <style>
+                              <class name="dim-label"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="status">
+                            <property name="name">cui_call_display_status</property>
+                            <property name="ellipsize">end</property>
+                            <style>
+                              <class name="title-4"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="CuiEncryptionIndicator" id="encryption_indicator">
+                            <style>
+                              <class name="dim-label"/>
+                              <class name="caption"/>
+                            </style>
+                          </object>
+                        </child>
                       </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel" id="primary_contact_info">
-                        <property name="ellipsize">end</property>
-                        <property name="wrap">True</property>
-                        <property name="wrap-mode">word-char</property>
-                        <property name="lines">2</property>
-                        <property name="justify">center</property>
-                        <style>
-                          <class name="title-1"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel" id="secondary_contact_info">
-                        <property name="ellipsize">middle</property>
-                        <style>
-                          <class name="dim-label"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel" id="status">
-                        <property name="name">cui_call_display_status</property>
-                        <property name="ellipsize">end</property>
-                        <style>
-                          <class name="title-4"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="CuiEncryptionIndicator" id="encryption_indicator">
-                        <style>
-                          <class name="dim-label"/>
-                          <class name="caption"/>
-                        </style>
-                      </object>
-                    </child>
+                    </property>
                   </object>
-                </property>
+                </child>
               </object>
             </child>
             <child>
@@ -96,7 +110,7 @@
                 <property name="maximum-size">400</property>
                 <property name="tightening-threshold">400</property>
                 <property name="child">
-                  <object class="GtkBox">
+                  <object class="GtkBox" id="panel_box">
                     <property name="orientation">vertical</property>
                     <property name="spacing">12</property>
                     <property name="margin-start">16</property>
@@ -347,11 +361,11 @@
                                 <property name="hscrollbar-policy">never</property>
                                 <property name="propagate-natural-height">True</property>
                                 <property name="child">
-                          <object class="GtkBox">
+                          <object class="GtkBox" id="keypad_box">
                             <property name="orientation">vertical</property>
                             <property name="spacing">6</property>
                             <child>
-                              <object class="GtkBox">
+                              <object class="GtkBox" id="tones">
                                 <property name="spacing">6</property>
                                 <child>
                                   <object class="GtkEntry" id="keypad_entry">

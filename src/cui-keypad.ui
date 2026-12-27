@@ -15,6 +15,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">0</property>
@@ -28,6 +29,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">1</property>
@@ -41,6 +43,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">2</property>
@@ -54,6 +57,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">0</property>
@@ -67,6 +71,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">1</property>
@@ -80,6 +85,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">2</property>
@@ -93,6 +99,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">0</property>
@@ -106,6 +113,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">1</property>
@@ -119,6 +127,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="letters-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">2</property>
@@ -151,6 +160,7 @@
             <property name="visible">True</property>
             <property name="focus_on_click">False</property>
             <property name="show-symbols" bind-source="CuiKeypad" bind-property="symbols-visible" bind-flags="sync-create"/>
+            <property name="compact" bind-source="CuiKeypad" bind-property="compact" bind-flags="sync-create"/>
             <signal name="clicked" handler="button_clicked_cb" swapped="true"/>
             <layout>
               <property name="column">1</property>

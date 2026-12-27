@@ -117,6 +117,43 @@ test_swipe (void)
 }
 
 
+/* On its side a phone has 230 px or so between the bars. The number, the buttons and what is above them stay
+ * in place when the pad turns */
+static void
+test_wide (void)
+{
+  g_autoptr (CuiDialpad) dialpad = g_object_ref_sink (cui_dialpad_new ());
+  GtkWidget *dial = find_dial_button (GTK_WIDGET (dialpad));
+  GtkWidget *extra = gtk_label_new ("Annika Brandt");
+  GtkSettings *settings = gtk_settings_get_default ();
+  int dpi, upright, width, height;
+
+  cui_dialpad_set_extra_child (dialpad, extra);
+  g_assert_true (cui_dialpad_get_extra_child (dialpad) == extra);
+  cui_dialpad_set_number (dialpad, "112");
+  g_assert_false (cui_dialpad_get_wide (dialpad));
+  gtk_widget_measure (GTK_WIDGET (dialpad), GTK_ORIENTATION_VERTICAL, -1, &upright, NULL, NULL, NULL);
+
+  g_object_get (settings, "gtk-xft-dpi", &dpi, NULL);
+  g_object_set (settings, "gtk-xft-dpi", 3 * 96 * 1024 / 2, NULL);
+  g_object_set (dialpad, "wide", TRUE, NULL);
+  gtk_widget_measure (GTK_WIDGET (dialpad), GTK_ORIENTATION_VERTICAL, -1, &height, NULL, NULL, NULL);
+  gtk_widget_measure (GTK_WIDGET (dialpad), GTK_ORIENTATION_HORIZONTAL, -1, &width, NULL, NULL, NULL);
+  g_object_set (settings, "gtk-xft-dpi", dpi, NULL);
+  g_assert_cmpint (height, <=, 235);
+  g_assert_cmpint (height, >=, 4 * 44);
+  g_assert_cmpint (width, <=, 780);
+  g_assert_true (gtk_widget_is_ancestor (dial, GTK_WIDGET (dialpad)));
+  g_assert_cmpstr (cui_dialpad_get_number (dialpad), ==, "112");
+
+  cui_dialpad_set_wide (dialpad, FALSE);
+  gtk_widget_measure (GTK_WIDGET (dialpad), GTK_ORIENTATION_VERTICAL, -1, &height, NULL, NULL, NULL);
+  g_assert_cmpint (height, ==, upright);
+  cui_dialpad_set_extra_child (dialpad, NULL);
+  g_assert_null (cui_dialpad_get_extra_child (dialpad));
+}
+
+
 static void
 test_dialpad (void)
 {
@@ -164,6 +201,7 @@ main (int   argc,
   g_test_add_func ("/CallUI/dialpad/large-text", test_large_text);
   g_test_add_func ("/CallUI/dialpad/direction", test_direction);
   g_test_add_func ("/CallUI/dialpad/swipe", test_swipe);
+  g_test_add_func ("/CallUI/dialpad/wide", test_wide);
 
   retval = g_test_run ();
 

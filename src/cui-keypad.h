@@ -41,6 +41,11 @@ void             cui_keypad_set_symbols_visible     (CuiKeypad *self,
 
 gboolean         cui_keypad_get_symbols_visible     (CuiKeypad *self);
 
+void             cui_keypad_set_compact             (CuiKeypad *self,
+                                                     gboolean   compact);
+
+gboolean         cui_keypad_get_compact             (CuiKeypad *self);
+
 void             cui_keypad_set_entry               (CuiKeypad *self,
                                                      GtkEntry  *entry);
 

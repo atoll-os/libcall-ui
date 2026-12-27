@@ -342,6 +342,103 @@ test_slider (void)
   gtk_window_destroy (GTK_WINDOW (window));
 }
 
+/* The keys of the dial pad: all of them inside of what scrolls, and as large as a finger needs */
+static void
+check_keys (GtkWidget *widget,
+            GtkWidget *area,
+            guint     *n_keys)
+{
+  graphene_rect_t bounds;
+
+  if (GTK_IS_BUTTON (widget)) {
+    g_assert_true (gtk_widget_compute_bounds (widget, area, &bounds));
+    g_assert_cmpfloat (bounds.origin.y, >=, 0);
+    g_assert_cmpfloat (bounds.origin.y + bounds.size.height, <=, gtk_widget_get_height (area));
+    g_assert_cmpfloat (bounds.size.height, >=, 44);
+    g_assert_cmpfloat (bounds.size.width, >=, 44);
+    (*n_keys)++;
+    return;
+  }
+
+  for (GtkWidget *child = gtk_widget_get_first_child (widget); child; child = gtk_widget_get_next_sibling (child))
+    check_keys (child, area, n_keys);
+}
+
+/* A phone on its side, also with a bar of the shell and another call above, and large text */
+static void
+test_on_its_side (void)
+{
+  static const struct { int height; double scale; gboolean scrolls; } sides[] = {
+    { 313, 1, FALSE }, { 313, 1.5, FALSE }, { 280, 1.5, FALSE }, { 211, 1.5, TRUE },
+  };
+  g_autoptr (CuiDummyCall) call = cui_dummy_call_new ();
+  g_autoptr (CuiCallDisplay) display = new_display (call, CUI_CALL_STATE_ACTIVE);
+  GtkSettings *settings = gtk_settings_get_default ();
+  GtkWidget *window = gtk_window_new ();
+  GtkWidget *hang_up = button_with (display, "call-stop-symbolic");
+  GtkWidget *dial_pad = button_with (display, "input-dialpad-symbolic");
+  g_autoptr (GtkCssProvider) provider = gtk_css_provider_new ();
+  graphene_rect_t bounds;
+  int dpi;
+
+  /* as with libadwaita's style, that the app has */
+  gtk_css_provider_load_from_string (provider, "button { border: none; }");
+  gtk_style_context_add_provider_for_display (gdk_display_get_default (), GTK_STYLE_PROVIDER (provider),
+                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_get (settings, "gtk-xft-dpi", &dpi, NULL);
+  gtk_window_set_decorated (GTK_WINDOW (window), FALSE);
+  gtk_window_set_child (GTK_WINDOW (window), GTK_WIDGET (display));
+
+  for (guint i = 0; i < G_N_ELEMENTS (sides); i++) {
+    GtkWidget *keypad, *entry, *scrolled;
+    GtkAdjustment *adjustment;
+    guint n_keys = 0;
+    float x, y;
+
+    g_object_set (settings, "gtk-xft-dpi", (int) (sides[i].scale * 96 * 1024), NULL);
+    gtk_window_set_default_size (GTK_WINDOW (window), 780, sides[i].height);
+    gtk_window_present (GTK_WINDOW (window));
+    spin (300);
+    g_assert_cmpint (gtk_widget_get_height (GTK_WIDGET (display)), ==, sides[i].height);
+    g_assert_true (gtk_widget_compute_bounds (hang_up, GTK_WIDGET (display), &bounds));
+    x = bounds.origin.x;
+    y = bounds.origin.y;
+
+    /* who it is and for how long is there without scrolling */
+    if (!sides[i].scrolls) {
+      scrolled = find (GTK_WIDGET (display), NULL, NULL, GTK_TYPE_SCROLLED_WINDOW);
+      adjustment = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (scrolled));
+      g_assert_cmpfloat (gtk_adjustment_get_upper (adjustment), <=, gtk_adjustment_get_page_size (adjustment));
+    }
+
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (dial_pad), TRUE);
+    spin (300);
+    keypad = find (GTK_WIDGET (display), NULL, NULL, CUI_TYPE_KEYPAD);
+    check_keys (keypad, gtk_widget_get_ancestor (keypad, GTK_TYPE_SCROLLED_WINDOW), &n_keys);
+    g_assert_cmpuint (n_keys, ==, 12);
+
+    /* a button that ends the call does not come out from under the finger, or under it */
+    g_assert_true (gtk_widget_compute_bounds (hang_up, GTK_WIDGET (display), &bounds));
+    g_assert_cmpfloat_with_epsilon (bounds.origin.x, x, 0.5);
+    g_assert_cmpfloat_with_epsilon (bounds.origin.y, y, 0.5);
+    g_assert_cmpfloat (bounds.origin.y + bounds.size.height, <=, sides[i].height);
+
+    /* turned while tones are typed, the entry keeps the focus */
+    entry = GTK_WIDGET (cui_keypad_get_entry (CUI_KEYPAD (keypad)));
+    g_assert_true (gtk_widget_is_ancestor (gtk_window_get_focus (GTK_WINDOW (window)), entry));
+    gtk_window_set_default_size (GTK_WINDOW (window), 360, 700);
+    spin (300);
+    g_assert_cmpint (gtk_widget_get_width (GTK_WIDGET (display)), ==, 360);
+    g_assert_true (gtk_widget_is_ancestor (entry, gtk_widget_get_ancestor (keypad, GTK_TYPE_SCROLLED_WINDOW)));
+    g_assert_true (gtk_widget_is_ancestor (gtk_window_get_focus (GTK_WINDOW (window)), entry));
+    gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (dial_pad), FALSE);
+  }
+
+  g_object_set (settings, "gtk-xft-dpi", dpi, NULL);
+  gtk_style_context_remove_provider_for_display (gdk_display_get_default (), GTK_STYLE_PROVIDER (provider));
+  gtk_window_destroy (GTK_WINDOW (window));
+}
+
 /* One microphone and one output, whatever number of calls */
 static void
 test_audio (void)
@@ -436,6 +533,7 @@ main (int   argc,
   g_test_add_func ("/CallUI/display", test_display);
   g_test_add_func ("/CallUI/display/hang-up-fails", test_hang_up_fails);
   g_test_add_func ("/CallUI/display/slider", test_slider);
+  g_test_add_func ("/CallUI/display/on-its-side", test_on_its_side);
   g_test_add_func ("/CallUI/display/number-direction", test_number_direction);
   g_test_add_func ("/CallUI/display/audio", test_audio);
   g_test_add_func ("/CallUI/display/stays-muted", test_stays_muted);

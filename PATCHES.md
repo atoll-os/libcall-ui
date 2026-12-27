@@ -36,6 +36,9 @@ this is tested on a phone yet; the tests below run without one.
 | `5e2a250` dialpad: Fill the width of a phone | Atoll | bigger keys, and not wider than a phone with large text |
 | `13b78a6` Keep numbers from left to right | Atoll | in a right-to-left language the "+" was at the end; what is dialed has no invisible marks |
 | `39d7373` dialpad: Do not call for a swipe | Atoll | Calls has the same for its own buttons (`calls_widget_only_tap ()`) |
+| keypad: Add a compact form | Atoll | keys of 44 px, the letters beside the digits |
+| call-display: Show all keys on a phone's side | Atoll | the button to hang up is below who is called then, with and without the dial pad |
+| dialpad: Add a wide form and an extra child | Atoll | Calls turns it on when the window is low, and puts its suggestions there |
 
 ## What is not covered
 
@@ -51,4 +54,4 @@ this is tested on a phone yet; the tests below run without one.
 
 `meson test -C build`: `audio-routing` (profile choice, WirePlumber version check) always,
 `audio-profile-pod` when WirePlumber is built in. `display` (needs a display server) has the slider, a hang-up
-that fails, and the outputs.
+that fails, the outputs, and the dial pad on a phone's side. `dialpad` has its wide form.

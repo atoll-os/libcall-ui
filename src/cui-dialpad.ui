@@ -8,22 +8,27 @@
         <property name="maximum-size">360</property>
         <property name="tightening-threshold">360</property>
         <child>
-          <object class="GtkBox">
+          <object class="GtkBox" id="box">
             <property name="margin-start">12</property>
             <property name="margin-end">12</property>
             <property name="margin-top">12</property>
             <property name="margin-bottom">12</property>
             <property name="orientation">vertical</property>
             <child>
-              <object class="GtkEntry" id="keypad_entry">
-                <property name="hexpand">True</property>
-                <property name="xalign">0.5</property>
-                <property name="placeholder-text" translatable="True">Enter a number</property>
-                <property name="tooltip-text" translatable="True">Type a phone number</property>
-                <signal name="activate" handler="dial_clicked_or_activated_cb" swapped="yes"/>
-                <style>
-                  <class name="phone-number-entry"/>
-                </style>
+              <object class="GtkBox" id="side">
+                <property name="orientation">vertical</property>
+                <child>
+                  <object class="GtkEntry" id="keypad_entry">
+                    <property name="hexpand">True</property>
+                    <property name="xalign">0.5</property>
+                    <property name="placeholder-text" translatable="True">Enter a number</property>
+                    <property name="tooltip-text" translatable="True">Type a phone number</property>
+                    <signal name="activate" handler="dial_clicked_or_activated_cb" swapped="yes"/>
+                    <style>
+                      <class name="phone-number-entry"/>
+                    </style>
+                  </object>
+                </child>
               </object>
             </child>
             <child>

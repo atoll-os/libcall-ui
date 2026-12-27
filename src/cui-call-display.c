@@ -29,6 +29,7 @@
 
 #define ADW_AVATAR_SIZE_BIG 128
 #define ADW_AVATAR_SIZE_DEFAULT 96
+#define ADW_AVATAR_SIZE_SMALL 48
 
 /**
  * CuiCallDisplay:
@@ -60,9 +61,13 @@ struct _CuiCallDisplay {
   AdwBreakpoint          *snug_breakpoint;
   AdwBreakpoint          *short_breakpoint;
   AdwBreakpoint          *wide_breakpoint;
+  AdwBreakpoint          *low_breakpoint;
   GtkBox                 *main_box;
+  GtkBox                 *side;
   GtkWidget              *info_scroller;
+  GtkBox                 *call_info;
   GtkWidget              *panel;
+  GtkBox                 *panel_box;
 
   AdwAvatar              *avatar;
   GtkLabel               *primary_contact_info;
@@ -87,6 +92,8 @@ struct _CuiCallDisplay {
   CuiEncryptionIndicator *encryption_indicator;
 
   GtkToggleButton        *dial_pad;
+  GtkBox                 *keypad_box;
+  GtkWidget              *tones;
   GtkEntry               *keypad_entry;
   CuiKeypad              *keypad;
 
@@ -97,6 +104,7 @@ struct _CuiCallDisplay {
   gboolean                is_snug;  /* enough height, but not for everything */
   gboolean                is_short; /* little height */
   gboolean                is_wide;  /* a phone on its side */
+  gboolean                is_low;   /* the same with no height for a picture above the button to hang up */
   CallAudio               audio;    /* what the audio handler knows of this call */
   gboolean                accepting;
   gint64                  hang_up_time; /* when the user asked, 0 if not */
@@ -126,6 +134,56 @@ set_css_class (CuiCallDisplay *self,
 }
 
 
+/* Puts @child into @box, after @sibling. The focus stays where it is. */
+static void
+move_to (GtkWidget *child,
+         GtkBox    *box,
+         GtkWidget *sibling)
+{
+  GtkRoot *root = gtk_widget_get_root (child);
+  g_autoptr (GtkWidget) focus = NULL;
+
+  if (gtk_widget_get_parent (child) == GTK_WIDGET (box))
+    return;
+
+  if (root && gtk_root_get_focus (root) && gtk_widget_is_ancestor (gtk_root_get_focus (root), child))
+    focus = g_object_ref (gtk_root_get_focus (root));
+
+  g_object_ref (child);
+  gtk_box_remove (GTK_BOX (gtk_widget_get_parent (child)), child);
+  gtk_box_insert_child_after (box, child, sibling);
+  g_object_unref (child);
+
+  if (focus)
+    gtk_widget_grab_focus (focus);
+}
+
+
+/* On its side a phone has width, but no height for more than the dial pad: what was above and below it
+ * goes under who is called */
+static void
+update_side (CuiCallDisplay *self,
+             gboolean        keypad)
+{
+  int margin = self->is_wide ? 16 : 0;
+
+  if (self->is_wide) {
+    move_to (self->tones, self->side, self->info_scroller);
+    move_to (GTK_WIDGET (self->message), self->side, self->tones);
+    move_to (GTK_WIDGET (self->hang_up), self->side, GTK_WIDGET (self->message));
+  } else {
+    move_to (self->tones, self->keypad_box, NULL);
+    move_to (GTK_WIDGET (self->message), self->panel_box, GTK_WIDGET (self->controls));
+    move_to (GTK_WIDGET (self->hang_up), self->panel_box, GTK_WIDGET (self->slider));
+  }
+
+  gtk_widget_set_visible (self->tones, keypad || !self->is_wide);
+  gtk_widget_set_margin_start (GTK_WIDGET (self->side), margin);
+  gtk_widget_set_margin_end (GTK_WIDGET (self->side), margin);
+  gtk_widget_set_margin_bottom (GTK_WIDGET (self->side), margin);
+}
+
+
 /* What is shown where: the only place that decides it, from the call's state and the space */
 static void
 update_layout (CuiCallDisplay *self)
@@ -137,28 +195,36 @@ update_layout (CuiCallDisplay *self)
   gboolean slider = state == CUI_CALL_STATE_INCOMING && !self->accepting && !self->hang_up_time;
   gboolean keypad = ongoing && gtk_toggle_button_get_active (self->dial_pad);
   gboolean dense = self->is_snug || self->is_short || self->is_wide;
+  gboolean picture = !self->is_short && !keypad;
   gboolean info = self->is_wide || !(self->is_short && keypad);
 
   gtk_orientable_set_orientation (GTK_ORIENTABLE (self->main_box),
                                   self->is_wide ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
   gtk_box_set_homogeneous (self->main_box, self->is_wide);
   gtk_widget_set_valign (self->panel, self->is_wide ? GTK_ALIGN_FILL : GTK_ALIGN_END);
+  update_side (self, keypad);
 
   set_css_class (self, "dense", dense);
   set_css_class (self, "short", self->is_short);
   cui_answer_slider_set_compact (self->slider, self->is_short);
 
+  cui_keypad_set_compact (self->keypad, dense);
+  cui_keypad_set_row_spacing (self->keypad, dense ? 4 : 6);
   cui_keypad_set_letters_visible (self->keypad, !dense);
 
+  /* beside the dial pad and with the button to hang up below it there is less room than while it rings */
+  if (self->is_wide && !slider && (self->is_low || gtk_widget_get_visible (GTK_WIDGET (self->message))))
+    picture = FALSE;
+
   /* the dial pad needs the room: first the picture goes, then the name */
-  gtk_widget_set_visible (GTK_WIDGET (self->avatar),
-                          self->is_wide || (!self->is_short && !keypad) ||
-                          (state == CUI_CALL_STATE_INCOMING && !self->is_short));
-  gtk_widget_set_visible (self->info_scroller, info);
+  gtk_widget_set_visible (GTK_WIDGET (self->avatar), picture);
+  gtk_box_set_spacing (self->call_info, self->is_low ? 3 : 6);
+  gtk_widget_set_visible (GTK_WIDGET (self->side), info);
   gtk_widget_set_vexpand (self->panel, !info);
   adw_avatar_set_size (self->avatar,
-                       state == CUI_CALL_STATE_INCOMING && !self->is_wide ?
-                       ADW_AVATAR_SIZE_BIG : ADW_AVATAR_SIZE_DEFAULT);
+                       self->is_wide && !slider ? ADW_AVATAR_SIZE_SMALL :
+                       state == CUI_CALL_STATE_INCOMING && !self->is_wide ? ADW_AVATAR_SIZE_BIG :
+                       ADW_AVATAR_SIZE_DEFAULT);
   gtk_widget_set_visible (GTK_WIDGET (self->secondary_contact_info),
                           !self->is_short &&
                           *gtk_label_get_label (self->secondary_contact_info));
@@ -180,6 +246,7 @@ show_message (CuiCallDisplay *self,
 {
   gtk_label_set_label (self->message, message ?: "");
   gtk_widget_set_visible (GTK_WIDGET (self->message), message != NULL);
+  update_layout (self);
 }
 
 
@@ -553,6 +620,24 @@ on_wide_unapply (CuiCallDisplay *self)
 
 
 static void
+on_low_apply (CuiCallDisplay *self)
+{
+  self->is_wide = TRUE;
+  self->is_low = TRUE;
+  update_layout (self);
+}
+
+
+static void
+on_low_unapply (CuiCallDisplay *self)
+{
+  self->is_wide = FALSE;
+  self->is_low = FALSE;
+  update_layout (self);
+}
+
+
+static void
 set_pretty_time (CuiCallDisplay *self)
 {
   gdouble elapsed;
@@ -860,6 +945,7 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
   gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/CallUI/ui/cui-call-display.ui");
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, avatar);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, breakpoint_bin);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, call_info);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, controls);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, dial_pad);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encryption_indicator);
@@ -868,7 +954,9 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hold);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, info_scroller);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad_box);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad_entry);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, low_breakpoint);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, main_box);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, message);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, mute);
@@ -879,14 +967,17 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, output_list);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, output_popover);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, panel);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, panel_box);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, primary_contact_info);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, secondary_contact_info);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, short_breakpoint);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, side);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, slider);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, snug_breakpoint);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, speaker);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, status);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, toggles);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, tones);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, wide_breakpoint);
   gtk_widget_class_bind_template_callback (widget_class, dial_pad_toggled_cb);
   gtk_widget_class_bind_template_callback (widget_class, hide_dial_pad_clicked_cb);
@@ -915,6 +1006,8 @@ cui_call_display_init (CuiCallDisplay *self)
   g_signal_connect_swapped (self->short_breakpoint, "unapply", G_CALLBACK (on_short_unapply), self);
   g_signal_connect_swapped (self->wide_breakpoint, "apply", G_CALLBACK (on_wide_apply), self);
   g_signal_connect_swapped (self->wide_breakpoint, "unapply", G_CALLBACK (on_wide_unapply), self);
+  g_signal_connect_swapped (self->low_breakpoint, "apply", G_CALLBACK (on_low_apply), self);
+  g_signal_connect_swapped (self->low_breakpoint, "unapply", G_CALLBACK (on_low_unapply), self);
 
   if (handler) {
     g_signal_connect_object (handler, "changed",

@@ -3,7 +3,7 @@
   <requires lib="gtk" version="4.0"/>
   <template class="CuiKeypadButton" parent="GtkButton">
     <child>
-      <object class="GtkBox">
+      <object class="GtkBox" id="box">
         <property name="orientation">vertical</property>
         <property name="valign">center</property>
         <property name="margin-start">6</property>
