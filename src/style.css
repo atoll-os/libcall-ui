@@ -56,6 +56,15 @@ cui-call-display .answer {
   color: white;
 }
 
+cui-call-display .replace {
+  min-height: 60px;
+  padding: 0 12px;
+  border-radius: 9999px;
+}
+
+/* three buttons where one is otherwise */
+cui-call-display.dense .waiting > button { min-height: 48px; }
+
 cui-call-display .hang-up { background-color: var(--red-4); }
 cui-call-display .answer { background-color: var(--green-5); }
 

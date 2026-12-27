@@ -431,6 +431,106 @@
                       </object>
                     </child>
                     <child>
+                      <object class="GtkBox" id="waiting_box">
+                        <style>
+                          <class name="waiting"/>
+                        </style>
+                        <property name="visible">False</property>
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">8</property>
+                        <child>
+                          <object class="GtkButton" id="hold_and_answer">
+                            <property name="focus-on-click">False</property>
+                            <signal name="clicked" handler="on_hold_and_answer_clicked" swapped="yes"/>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="spacing">12</property>
+                                <property name="halign">center</property>
+                                <child>
+                                  <object class="GtkImage">
+                                    <property name="pixel-size">24</property>
+                                    <property name="icon-name">call-start-symbolic</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Hold and answer</property>
+                                    <property name="wrap">True</property>
+                                    <property name="wrap-mode">word-char</property>
+                                    <property name="natural-wrap-mode">none</property>
+                                    <property name="justify">center</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <style>
+                              <class name="answer"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="hang_up_and_answer">
+                            <property name="focus-on-click">False</property>
+                            <signal name="clicked" handler="on_hang_up_and_answer_clicked" swapped="yes"/>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="spacing">12</property>
+                                <property name="halign">center</property>
+                                <child>
+                                  <object class="GtkImage">
+                                    <property name="pixel-size">24</property>
+                                    <property name="icon-name">call-start-symbolic</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Hang up and answer</property>
+                                    <property name="wrap">True</property>
+                                    <property name="wrap-mode">word-char</property>
+                                    <property name="natural-wrap-mode">none</property>
+                                    <property name="justify">center</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <style>
+                              <class name="replace"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="decline_waiting">
+                            <property name="focus-on-click">False</property>
+                            <signal name="clicked" handler="on_decline_waiting_clicked" swapped="yes"/>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="spacing">12</property>
+                                <property name="halign">center</property>
+                                <child>
+                                  <object class="GtkImage">
+                                    <property name="pixel-size">24</property>
+                                    <property name="icon-name">call-stop-symbolic</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Decline</property>
+                                    <property name="wrap">True</property>
+                                    <property name="wrap-mode">word-char</property>
+                                    <property name="natural-wrap-mode">none</property>
+                                    <property name="justify">center</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <style>
+                              <class name="hang-up"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
                       <object class="GtkButton" id="hang_up">
                         <property name="focus-on-click">False</property>
                         <signal name="clicked" handler="on_hang_up_clicked" swapped="yes"/>

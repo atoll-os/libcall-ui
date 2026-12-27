@@ -149,6 +149,14 @@ msgid "Sent tones"
 msgstr "Gesendete Töne"
 
 
+#: src/cui-call-display.ui
+msgid "Hold and answer"
+msgstr "Halten und annehmen"
+
+#: src/cui-call-display.ui
+msgid "Hang up and answer"
+msgstr "Auflegen und annehmen"
+
 #: src/cui-dialpad.ui:66
 msgid "Delete the last digit"
 msgstr "Die letzte Ziffer löschen"

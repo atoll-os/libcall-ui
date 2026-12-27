@@ -46,6 +46,8 @@ call_ui_public_sources = files(
  'cui-main.h',
  'cui-dialpad.c',
  'cui-dialpad.h',
+ 'cui-tap.c',
+ 'cui-tap-private.h',
  'cui-keypad.c',
  'cui-keypad.h',
 )

@@ -75,6 +75,8 @@ struct _CuiCallInterface {
 
   gboolean       (*get_can_hold)           (CuiCall *self);
   void           (*set_hold)               (CuiCall *self, gboolean hold);
+
+  void           (*hang_up_and_accept)     (CuiCall *self);
 };
 
 GdkPaintable *cui_call_get_avatar_icon  (CuiCall *self);
@@ -91,6 +93,7 @@ void          cui_call_hang_up          (CuiCall *self);
 void          cui_call_send_dtmf (CuiCall *self, const gchar *dtmf);
 gboolean      cui_call_get_can_hold     (CuiCall *self);
 void          cui_call_set_hold         (CuiCall *self, gboolean hold);
+void          cui_call_hang_up_and_accept (CuiCall *self);
 void          cui_call_operation_failed (CuiCall *self, const char *message);
 
 const char   *cui_call_state_to_string  (CuiCallState state);
