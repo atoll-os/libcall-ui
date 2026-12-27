@@ -22,6 +22,8 @@ void              cui_dummy_call_set_state         (CuiDummyCall *self,
 void              cui_dummy_call_set_call_type     (CuiDummyCall *self,
                                                     CuiCallType   type);
 
+guint         cui_dummy_call_get_n_accepts    (CuiDummyCall *self);
+guint         cui_dummy_call_get_n_replaces   (CuiDummyCall *self);
 void          cui_dummy_call_set_stubborn     (CuiDummyCall *self,
                                                gboolean      stubborn);
 guint         cui_dummy_call_get_n_hang_ups   (CuiDummyCall *self);

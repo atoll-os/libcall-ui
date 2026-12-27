@@ -25,5 +25,8 @@ void            cui_call_display_set_call   (CuiCallDisplay *self,
 CuiCall        *cui_call_display_get_call   (CuiCallDisplay *self);
 void            cui_call_display_show_message (CuiCallDisplay *self,
                                                const char     *message);
+void            cui_call_display_set_waiting  (CuiCallDisplay *self,
+                                               gboolean        waiting,
+                                               gboolean        can_hold);
 
 G_END_DECLS

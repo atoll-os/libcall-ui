@@ -303,6 +303,26 @@ cui_call_accept (CuiCall *self)
 }
 
 /**
+ * cui_call_hang_up_and_accept:
+ * @self: The call
+ *
+ * Accept the call and hang up the active one, while cui_call_accept() puts that on hold. Only for a call
+ * that waits, see cui_call_display_set_waiting().
+ */
+void
+cui_call_hang_up_and_accept (CuiCall *self)
+{
+  CuiCallInterface *iface;
+
+  g_return_if_fail (CUI_IS_CALL (self));
+
+  iface = CUI_CALL_GET_IFACE (self);
+  g_return_if_fail (iface->hang_up_and_accept);
+
+  iface->hang_up_and_accept (self);
+}
+
+/**
  * cui_call_hang_up:
  * @self: The call
  *

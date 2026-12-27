@@ -342,6 +342,75 @@ test_slider (void)
   gtk_window_destroy (GTK_WINDOW (window));
 }
 
+/* A finger that moves on @button does not press it. There is no touch screen here, so this only checks that
+ * the gesture for it is in place */
+static gboolean
+is_only_tapped (GtkWidget *button)
+{
+  g_autoptr (GListModel) controllers = gtk_widget_observe_controllers (button);
+
+  for (guint i = 0; i < g_list_model_get_n_items (controllers); i++) {
+    g_autoptr (GtkEventController) controller = g_list_model_get_item (controllers, i);
+
+    if (GTK_IS_GESTURE_DRAG (controller) &&
+        gtk_gesture_single_get_touch_only (GTK_GESTURE_SINGLE (controller)) &&
+        gtk_event_controller_get_propagation_phase (controller) == GTK_PHASE_CAPTURE)
+      return TRUE;
+  }
+
+  return FALSE;
+}
+
+/* A second call: three buttons that say what becomes of the first one, instead of the slider */
+static void
+test_waiting (void)
+{
+  static const struct { const char *label; guint n_accepts, n_replaces, n_hang_ups; CuiCallState state; } buttons[] = {
+    { "Hold and answer", 1, 0, 0, CUI_CALL_STATE_ACTIVE },
+    { "Hang up and answer", 0, 1, 0, CUI_CALL_STATE_ACTIVE },
+    { "Decline", 0, 0, 1, CUI_CALL_STATE_DISCONNECTED },
+  };
+
+  for (guint i = 0; i < G_N_ELEMENTS (buttons); i++) {
+    g_autoptr (CuiDummyCall) call = cui_dummy_call_new ();
+    g_autoptr (CuiCallDisplay) display = new_display (call, CUI_CALL_STATE_INCOMING);
+    GtkWidget *root = GTK_WIDGET (display);
+    GtkWidget *button;
+
+    g_assert_nonnull (find (root, NULL, NULL, CUI_TYPE_ANSWER_SLIDER));
+    g_assert_null (find (root, NULL, "Hang up and answer", 0));
+    cui_call_display_set_waiting (display, TRUE, TRUE);
+    g_assert_null (find (root, NULL, NULL, CUI_TYPE_ANSWER_SLIDER));
+    button = gtk_widget_get_ancestor (find (root, NULL, buttons[i].label, 0), GTK_TYPE_BUTTON);
+    g_assert_true (is_only_tapped (button));
+
+    /* a finger that was on its way */
+    g_signal_emit_by_name (button, "clicked");
+    g_assert_cmpint (cui_call_get_state (CUI_CALL (call)), ==, CUI_CALL_STATE_INCOMING);
+    spin (550);
+    g_signal_emit_by_name (button, "clicked");
+    g_assert_cmpint (cui_call_get_state (CUI_CALL (call)), ==, buttons[i].state);
+    g_assert_cmpuint (cui_dummy_call_get_n_accepts (call), ==, buttons[i].n_accepts);
+    g_assert_cmpuint (cui_dummy_call_get_n_replaces (call), ==, buttons[i].n_replaces);
+    g_assert_cmpuint (cui_dummy_call_get_n_hang_ups (call), ==, buttons[i].n_hang_ups);
+    g_assert_null (find (root, NULL, "Hang up and answer", 0));
+    g_assert_nonnull (find (root, NULL, "Hang up", 0));
+  }
+
+  {
+    g_autoptr (CuiDummyCall) call = cui_dummy_call_new ();
+    g_autoptr (CuiCallDisplay) display = new_display (call, CUI_CALL_STATE_INCOMING);
+
+    /* nothing that cannot be done, and the slider again when the first call ends */
+    cui_call_display_set_waiting (display, TRUE, FALSE);
+    g_assert_null (find (GTK_WIDGET (display), NULL, "Hold and answer", 0));
+    g_assert_nonnull (find (GTK_WIDGET (display), NULL, "Hang up and answer", 0));
+    cui_call_display_set_waiting (display, FALSE, FALSE);
+    g_assert_null (find (GTK_WIDGET (display), NULL, "Hang up and answer", 0));
+    g_assert_nonnull (find (GTK_WIDGET (display), NULL, NULL, CUI_TYPE_ANSWER_SLIDER));
+  }
+}
+
 /* The keys of the dial pad: all of them inside of what scrolls, and as large as a finger needs */
 static void
 check_keys (GtkWidget *widget,
@@ -534,6 +603,7 @@ main (int   argc,
   g_test_add_func ("/CallUI/display/hang-up-fails", test_hang_up_fails);
   g_test_add_func ("/CallUI/display/slider", test_slider);
   g_test_add_func ("/CallUI/display/on-its-side", test_on_its_side);
+  g_test_add_func ("/CallUI/display/waiting", test_waiting);
   g_test_add_func ("/CallUI/display/number-direction", test_number_direction);
   g_test_add_func ("/CallUI/display/audio", test_audio);
   g_test_add_func ("/CallUI/display/stays-muted", test_stays_muted);

@@ -16,6 +16,7 @@
 #include "cui-answer-slider-private.h"
 #include "cui-encryption-indicator-priv.h"
 #include "cui-keypad.h"
+#include "cui-tap-private.h"
 
 #include "cui-call.h"
 #include "cui-main.h"
@@ -89,6 +90,10 @@ struct _CuiCallDisplay {
   GtkButton              *hang_up;
   GtkLabel               *hang_up_label;
   CuiAnswerSlider        *slider;
+  GtkWidget              *waiting_box;
+  GtkWidget              *hold_and_answer;
+  GtkWidget              *hang_up_and_answer;
+  GtkWidget              *decline_waiting;
   CuiEncryptionIndicator *encryption_indicator;
 
   GtkToggleButton        *dial_pad;
@@ -106,6 +111,8 @@ struct _CuiCallDisplay {
   gboolean                is_wide;  /* a phone on its side */
   gboolean                is_low;   /* the same with no height for a picture above the button to hang up */
   CallAudio               audio;    /* what the audio handler knows of this call */
+  gboolean                waiting;  /* rings while there is an active call */
+  gint64                  waiting_time; /* since when the buttons for it are there */
   gboolean                accepting;
   gint64                  hang_up_time; /* when the user asked, 0 if not */
   guint                   timeout_id;
@@ -118,6 +125,8 @@ G_DEFINE_TYPE (CuiCallDisplay, cui_call_display, ADW_TYPE_BIN);
 #define OPERATION_TIMEOUT_MS 5000
 /* Presses in a row are one press */
 #define HANG_UP_REPEAT (G_TIME_SPAN_SECOND)
+/* A finger that was on its way when the call came did not mean the buttons for it */
+#define WAITING_GRACE (500 * G_TIME_SPAN_MILLISECOND)
 
 static void on_call_state_changed (CuiCallDisplay *self, GParamSpec *pspec, CuiCall *call);
 
@@ -192,7 +201,7 @@ update_layout (CuiCallDisplay *self)
   gboolean ongoing = state == CUI_CALL_STATE_ACTIVE ||
                      state == CUI_CALL_STATE_HELD ||
                      state == CUI_CALL_STATE_CALLING;
-  gboolean slider = state == CUI_CALL_STATE_INCOMING && !self->accepting && !self->hang_up_time;
+  gboolean ringing = state == CUI_CALL_STATE_INCOMING && !self->accepting && !self->hang_up_time;
   gboolean keypad = ongoing && gtk_toggle_button_get_active (self->dial_pad);
   gboolean dense = self->is_snug || self->is_short || self->is_wide;
   gboolean picture = !self->is_short && !keypad;
@@ -213,7 +222,7 @@ update_layout (CuiCallDisplay *self)
   cui_keypad_set_letters_visible (self->keypad, !dense);
 
   /* beside the dial pad and with the button to hang up below it there is less room than while it rings */
-  if (self->is_wide && !slider && (self->is_low || gtk_widget_get_visible (GTK_WIDGET (self->message))))
+  if (self->is_wide && !ringing && (self->is_low || gtk_widget_get_visible (GTK_WIDGET (self->message))))
     picture = FALSE;
 
   /* the dial pad needs the room: first the picture goes, then the name */
@@ -222,8 +231,8 @@ update_layout (CuiCallDisplay *self)
   gtk_widget_set_visible (GTK_WIDGET (self->side), info);
   gtk_widget_set_vexpand (self->panel, !info);
   adw_avatar_set_size (self->avatar,
-                       self->is_wide && !slider ? ADW_AVATAR_SIZE_SMALL :
-                       state == CUI_CALL_STATE_INCOMING && !self->is_wide ? ADW_AVATAR_SIZE_BIG :
+                       self->is_wide && (!ringing || (self->waiting && self->is_low)) ? ADW_AVATAR_SIZE_SMALL :
+                       state == CUI_CALL_STATE_INCOMING && !self->is_wide && !self->waiting ? ADW_AVATAR_SIZE_BIG :
                        ADW_AVATAR_SIZE_DEFAULT);
   gtk_widget_set_visible (GTK_WIDGET (self->secondary_contact_info),
                           !self->is_short &&
@@ -235,8 +244,11 @@ update_layout (CuiCallDisplay *self)
   gtk_widget_set_visible (GTK_WIDGET (self->controls), ongoing);
   gtk_stack_set_visible_child_name (self->controls, keypad ? "keypad" : "toggles");
 
-  gtk_widget_set_visible (GTK_WIDGET (self->slider), slider);
-  gtk_widget_set_visible (GTK_WIDGET (self->hang_up), !slider);
+  if (ringing && self->waiting && !gtk_widget_get_visible (self->waiting_box))
+    self->waiting_time = g_get_monotonic_time ();
+  gtk_widget_set_visible (GTK_WIDGET (self->slider), ringing && !self->waiting);
+  gtk_widget_set_visible (self->waiting_box, ringing && self->waiting);
+  gtk_widget_set_visible (GTK_WIDGET (self->hang_up), !ringing);
 }
 
 
@@ -333,6 +345,42 @@ on_hang_up_clicked (CuiCallDisplay *self)
   start_operation (self, _("Hanging up…"));
 
   cui_call_hang_up (self->call);
+}
+
+
+static gboolean
+is_too_early (CuiCallDisplay *self)
+{
+  return g_get_monotonic_time () - self->waiting_time < WAITING_GRACE;
+}
+
+
+static void
+on_hold_and_answer_clicked (CuiCallDisplay *self)
+{
+  if (!is_too_early (self))
+    on_answer_clicked (self);
+}
+
+
+static void
+on_hang_up_and_answer_clicked (CuiCallDisplay *self)
+{
+  if (!self->call || self->accepting || is_too_early (self))
+    return;
+
+  self->accepting = TRUE;
+  start_operation (self, _("Accepting call…"));
+
+  cui_call_hang_up_and_accept (self->call);
+}
+
+
+static void
+on_decline_waiting_clicked (CuiCallDisplay *self)
+{
+  if (!is_too_early (self))
+    on_hang_up_clicked (self);
 }
 
 
@@ -949,9 +997,12 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, controls);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, dial_pad);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, encryption_indicator);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, decline_waiting);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hang_up);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hang_up_and_answer);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hang_up_label);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hold);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, hold_and_answer);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, info_scroller);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, keypad_box);
@@ -978,13 +1029,17 @@ cui_call_display_class_init (CuiCallDisplayClass *klass)
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, status);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, toggles);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, tones);
+  gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, waiting_box);
   gtk_widget_class_bind_template_child (widget_class, CuiCallDisplay, wide_breakpoint);
   gtk_widget_class_bind_template_callback (widget_class, dial_pad_toggled_cb);
   gtk_widget_class_bind_template_callback (widget_class, hide_dial_pad_clicked_cb);
   gtk_widget_class_bind_template_callback (widget_class, hold_toggled_cb);
   gtk_widget_class_bind_template_callback (widget_class, mute_toggled_cb);
   gtk_widget_class_bind_template_callback (widget_class, on_answer_clicked);
+  gtk_widget_class_bind_template_callback (widget_class, on_decline_waiting_clicked);
+  gtk_widget_class_bind_template_callback (widget_class, on_hang_up_and_answer_clicked);
   gtk_widget_class_bind_template_callback (widget_class, on_hang_up_clicked);
+  gtk_widget_class_bind_template_callback (widget_class, on_hold_and_answer_clicked);
   gtk_widget_class_bind_template_callback (widget_class, speaker_toggled_cb);
 
   gtk_widget_class_add_binding (widget_class, GDK_KEY_Escape, 0, on_escape, NULL);
@@ -999,6 +1054,10 @@ cui_call_display_init (CuiCallDisplay *self)
   CuiAudioHandler *handler = cui_get_default_audio_handler ();
 
   gtk_widget_init_template (GTK_WIDGET (self));
+
+  cui_widget_only_tap (self->hold_and_answer);
+  cui_widget_only_tap (self->hang_up_and_answer);
+  cui_widget_only_tap (self->decline_waiting);
 
   g_signal_connect_swapped (self->snug_breakpoint, "apply", G_CALLBACK (on_snug_apply), self);
   g_signal_connect_swapped (self->snug_breakpoint, "unapply", G_CALLBACK (on_snug_unapply), self);
@@ -1058,6 +1117,28 @@ cui_call_display_show_message (CuiCallDisplay *self, const char *message)
   g_return_if_fail (CUI_IS_CALL_DISPLAY (self));
 
   show_message (self, message);
+}
+
+
+/**
+ * cui_call_display_set_waiting:
+ * @self: The call display
+ * @waiting: Whether there is an active call while this one rings
+ * @can_hold: Whether that call can be put on hold
+ *
+ * With an active call, answering means to choose what becomes of that one: while the call rings there are
+ * buttons that say so, instead of the slider. The app has to know, as the display has only its own call.
+ */
+void
+cui_call_display_set_waiting (CuiCallDisplay *self,
+                              gboolean        waiting,
+                              gboolean        can_hold)
+{
+  g_return_if_fail (CUI_IS_CALL_DISPLAY (self));
+
+  self->waiting = !!waiting;
+  gtk_widget_set_visible (self->hold_and_answer, can_hold);
+  update_layout (self);
 }
 
 

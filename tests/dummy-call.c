@@ -37,6 +37,8 @@ struct _CuiDummyCall
   gboolean      encrypted;
   gboolean      can_dtmf;
   gboolean      stubborn;
+  guint         n_accepts;
+  guint         n_replaces;
   guint         n_hang_ups;
 };
 
@@ -216,6 +218,18 @@ cui_dummy_call_accept (CuiCall *call)
 {
   g_return_if_fail (CUI_IS_DUMMY_CALL (call));
 
+  CUI_DUMMY_CALL (call)->n_accepts++;
+  CUI_DUMMY_CALL (call)->state = CUI_CALL_STATE_ACTIVE;
+  g_object_notify_by_pspec (G_OBJECT (call), props[PROP_STATE]);
+}
+
+
+static void
+cui_dummy_call_hang_up_and_accept (CuiCall *call)
+{
+  g_return_if_fail (CUI_IS_DUMMY_CALL (call));
+
+  CUI_DUMMY_CALL (call)->n_replaces++;
   CUI_DUMMY_CALL (call)->state = CUI_CALL_STATE_ACTIVE;
   g_object_notify_by_pspec (G_OBJECT (call), props[PROP_STATE]);
 }
@@ -257,6 +271,7 @@ cui_dummy_cui_call_interface_init (CuiCallInterface *iface)
 
   iface->accept = cui_dummy_call_accept;
   iface->hang_up = cui_dummy_call_hang_up;
+  iface->hang_up_and_accept = cui_dummy_call_hang_up_and_accept;
   iface->send_dtmf = cui_dummy_call_send_dtmf;
 }
 
@@ -382,4 +397,22 @@ cui_dummy_call_get_n_hang_ups (CuiDummyCall *self)
   g_return_val_if_fail (CUI_IS_DUMMY_CALL (self), 0);
 
   return self->n_hang_ups;
+}
+
+
+guint
+cui_dummy_call_get_n_accepts (CuiDummyCall *self)
+{
+  g_return_val_if_fail (CUI_IS_DUMMY_CALL (self), 0);
+
+  return self->n_accepts;
+}
+
+
+guint
+cui_dummy_call_get_n_replaces (CuiDummyCall *self)
+{
+  g_return_val_if_fail (CUI_IS_DUMMY_CALL (self), 0);
+
+  return self->n_replaces;
 }
