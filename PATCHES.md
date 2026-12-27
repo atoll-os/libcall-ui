@@ -39,6 +39,8 @@ this is tested on a phone yet; the tests below run without one.
 | keypad: Add a compact form | Atoll | keys of 44 px, the letters beside the digits |
 | call-display: Show all keys on a phone's side | Atoll | the button to hang up is below who is called then, with and without the dial pad |
 | dialpad: Add a wide form and an extra child | Atoll | Calls turns it on when the window is low, and puts its suggestions there |
+| call-display: Ask what becomes of the first call | Atoll | Calls says when a call waits (`cui_call_display_set_waiting ()`); only tried with a dummy call |
+| po: German for a call that waits | Atoll | |
 
 ## What is not covered
 
